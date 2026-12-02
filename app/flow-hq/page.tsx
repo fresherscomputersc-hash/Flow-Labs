@@ -69,6 +69,7 @@ import { supabase } from '@/lib/supabase';
 import LeadsCRM from '@/components/flow-hq/LeadsCRM';
 import FinanceManager from '@/components/flow-hq/FinanceManager';
 import DeliverablesManager from '@/components/flow-hq/DeliverablesManager';
+import BlogManager from '@/components/flow-hq/BlogManager';
 import TimeTracker from '@/components/flow-hq/TimeTracker';
 import SOPLibrary from '@/components/flow-hq/SOPLibrary';
 import QAReviewModal from '@/components/flow-hq/QAReviewModal';
@@ -178,7 +179,7 @@ export default function FlowHQPage() {
   // Active Navigation Tab (6 core sections + sub-tabs)
   const [activeTab, setActiveTab] = useState<'dashboard' | 'projects' | 'tasks' | 'clients' | 'finance' | 'ops'>('dashboard');
   const [clientSubTab, setClientSubTab] = useState<'accounts' | 'deliverables'>('accounts');
-  const [opsSubTab, setOpsSubTab] = useState<'standups' | 'timetracking' | 'team' | 'leads' | 'sops'>('standups');
+  const [opsSubTab, setOpsSubTab] = useState<'standups' | 'timetracking' | 'blog' | 'team' | 'leads' | 'sops'>('standups');
   const [cmdOpen, setCmdOpen] = useState(false);
   const [selectedTaskForDetail, setSelectedTaskForDetail] = useState<TaskItem | null>(null);
 
@@ -1271,21 +1272,21 @@ export default function FlowHQPage() {
   // ================= 1. VIEW: LOGIN SCREEN (UNAUTHENTICATED) =================
   if (!session) {
     return (
-      <div className="min-h-[85vh] flex items-center justify-center px-4 py-16">
-        <div className="w-full max-w-md p-8 rounded-2xl bg-white/[0.02] border border-white/10 space-y-6">
+      <div className="min-h-screen bg-[#06080D] bg-grid-architectural flex items-center justify-center px-4 py-16">
+        <div className="w-full max-w-md p-8 bg-[#090C14] border border-white/15 space-y-6">
           
-          <div className="text-center space-y-2">
-            <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/10 flex items-center justify-center font-mono font-medium text-white text-sm mx-auto">
-              HQ
+          <div className="space-y-2 border-b border-white/10 pb-5">
+            <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-cyan-400">
+              <span>FL // STUDIO OS</span>
             </div>
-            <h1 className="font-display text-2xl font-normal text-white">Flow HQ Console</h1>
+            <h1 className="font-display text-2xl font-normal text-[#F4F4F0]">Flow HQ Console</h1>
             <p className="text-slate-400 text-xs">
-              Founder operations, task matrix, client portal, and CRM pipeline
+              Founder operations, engineering tasks, blog studio, and client telemetry
             </p>
           </div>
 
           {authError && (
-            <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
+            <div className="p-3.5 bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{authError}</span>
             </div>
@@ -1300,10 +1301,10 @@ export default function FlowHQPage() {
                 id="hq-email"
                 type="email"
                 required
-                placeholder="smruti@theflowlabs.online"
+                placeholder="engineer@theflowlabs.online"
                 value={authEmail}
                 onChange={(e) => setAuthEmail(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-white/5 border border-white/10 text-white placeholder-slate-400 text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-colors"
+                className="w-full px-3.5 py-2.5 bg-[#06080D] border border-white/15 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-cyan-400 transition-colors"
               />
             </div>
 
@@ -1318,14 +1319,14 @@ export default function FlowHQPage() {
                 placeholder="••••••••••••"
                 value={authPassword}
                 onChange={(e) => setAuthPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-white/5 border border-white/10 text-white placeholder-slate-400 text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-colors"
+                className="w-full px-3.5 py-2.5 bg-[#06080D] border border-white/15 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-cyan-400 transition-colors"
               />
             </div>
 
             <button
               type="submit"
               disabled={authLoading}
-              className="w-full inline-flex items-center justify-center gap-2 bg-white text-[#07090E] font-medium text-sm py-2.5 rounded-lg hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 transition-colors disabled:opacity-50"
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#F4F4F0] text-[#06080D] font-mono font-semibold text-xs py-3 hover:bg-cyan-300 transition-colors disabled:opacity-50"
             >
               {authLoading ? (
                 <span>Authenticating...</span>
@@ -1356,32 +1357,32 @@ export default function FlowHQPage() {
   const isFounder = session.userRole === 'owner' || session.userRole === 'admin';
 
   return (
-    <div className="pt-6 sm:pt-8 pb-28 px-4 sm:px-6 max-w-7xl mx-auto space-y-6">
+    <div className="min-h-screen bg-[#06080D] pt-6 sm:pt-8 pb-28 px-4 sm:px-6 max-w-7xl mx-auto space-y-6">
       
       {/* ================= TOP CONSOLE HEADER ================= */}
-      <div className="flex items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl bg-white/[0.02] border border-white/10">
+      <div className="flex items-center justify-between gap-4 p-4 sm:p-5 bg-[#090C14] border border-white/10">
         
         {/* Brand & User Active Context */}
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
-            className="lg:hidden p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300"
+            className="lg:hidden p-2 bg-[#06080D] hover:bg-white/5 border border-white/15 text-slate-300"
             aria-label="Open navigation menu"
           >
             <Menu className="w-4 h-4" />
           </button>
           <Link
             href="/"
-            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 flex items-center justify-center font-mono font-medium text-white text-xs transition-colors shrink-0"
+            className="w-9 h-9 bg-[#06080D] hover:border-cyan-400/60 border border-white/15 flex items-center justify-center font-mono font-semibold text-white text-xs transition-colors shrink-0"
             title="Return to public site"
           >
             HQ
           </Link>
           <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="font-display text-base sm:text-lg font-normal text-white whitespace-nowrap">Flow HQ</h1>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-mono text-[11px] whitespace-nowrap">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="font-display text-base sm:text-lg font-normal text-[#F4F4F0] whitespace-nowrap">Flow HQ</h1>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-mono text-[11px] whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
                 <span>{session.userName} · {session.userRole}</span>
               </span>
@@ -1467,8 +1468,8 @@ export default function FlowHQPage() {
 
       {/* ================= VERTICAL SIDEBAR + WORKSPACE CONTENT ================= */}
       <div className="flex flex-col lg:flex-row gap-6 items-start">
-        <aside className="hidden lg:block w-56 shrink-0 p-2 rounded-2xl bg-white/[0.02] border border-white/10 lg:sticky lg:top-6">
-          <nav className="flex flex-col gap-1 text-xs font-mono">
+        <aside className="hidden lg:block w-56 shrink-0 p-2 bg-[#090C14] border border-white/10 lg:sticky lg:top-6">
+          <nav className="flex flex-col gap-0.5 text-xs font-mono">
             {[
               { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
               { id: 'projects', label: `Projects (${projects.length})`, icon: Layers },
@@ -1484,8 +1485,10 @@ export default function FlowHQPage() {
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id as any)}
-                  className={`w-full px-3 py-2.5 rounded-xl transition-colors whitespace-nowrap flex items-center gap-2.5 text-left ${
-                    activeTab === item.id ? 'bg-white/10 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-white/[0.03]'
+                  className={`w-full px-3 py-2.5 transition-colors whitespace-nowrap flex items-center gap-2.5 text-left border-l-2 ${
+                    activeTab === item.id
+                      ? 'border-cyan-400 bg-white/[0.06] text-white font-medium'
+                      : 'border-transparent text-slate-400 hover:text-white hover:bg-white/[0.03]'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -1503,86 +1506,86 @@ export default function FlowHQPage() {
         <div className="space-y-7">
           
           {/* Key Studio Telemetry Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 border border-white/10 divide-y sm:divide-y-0 sm:divide-x divide-white/10 bg-[#090C14]">
             
-            <div className="p-5 rounded-2xl bg-white/[0.02] border border-white/10 space-y-1.5">
+            <div className="p-5 space-y-1.5">
               <div className="flex justify-between items-center text-xs font-mono text-slate-400">
-                <span>Active sprint capacity</span>
+                <span>Active capacity</span>
                 <span className="text-emerald-400">{activeProjectsCount} / 4 slots</span>
               </div>
-              <div className="font-display text-3xl font-normal text-white">
+              <div className="font-display text-3xl font-normal text-[#F4F4F0] tabular-nums">
                 {activeProjectsCount} Builds
               </div>
-              <div className="text-[11px] font-mono text-slate-400">
-                Fixed monthly intake ceiling
+              <div className="text-[11px] font-mono text-slate-500">
+                Monthly intake ceiling
               </div>
             </div>
 
-            <div className="p-5 rounded-2xl bg-white/[0.02] border border-white/10 space-y-1.5">
+            <div className="p-5 space-y-1.5">
               <div className="flex justify-between items-center text-xs font-mono text-slate-400">
-                <span>Open task queue</span>
+                <span>Open tasks</span>
                 <span className="text-amber-400">{urgentTasksCount} urgent</span>
               </div>
-              <div className="font-display text-3xl font-normal text-white">
+              <div className="font-display text-3xl font-normal text-[#F4F4F0] tabular-nums">
                 {openTasksCount} Tasks
               </div>
-              <div className="text-[11px] font-mono text-slate-400">
-                Across {projects.length} studio builds
+              <div className="text-[11px] font-mono text-slate-500">
+                Across {projects.length} projects
               </div>
             </div>
 
             {isFounder ? (
               <>
-                <div className="p-5 rounded-2xl bg-white/[0.02] border border-white/10 space-y-1.5">
+                <div className="p-5 space-y-1.5">
                   <div className="flex justify-between items-center text-xs font-mono text-slate-400">
                     <span>Active clients</span>
-                    <span className="text-emerald-400">Active SLA</span>
+                    <span className="text-emerald-400">Live SLA</span>
                   </div>
-                  <div className="font-display text-3xl font-normal text-white">
+                  <div className="font-display text-3xl font-normal text-[#F4F4F0] tabular-nums">
                     {clients.length} Accounts
                   </div>
-                  <div className="text-[11px] font-mono text-slate-400">
+                  <div className="text-[11px] font-mono text-slate-500">
                     Provisioned portal access
                   </div>
                 </div>
 
-                <div className="p-5 rounded-2xl bg-white/[0.02] border border-white/10 space-y-1.5">
+                <div className="p-5 space-y-1.5">
                   <div className="flex justify-between items-center text-xs font-mono text-slate-400">
                     <span>Inbound leads</span>
-                    <span className="text-white font-medium">{leads.length} new</span>
+                    <span className="text-cyan-400 font-medium">{leads.length} new</span>
                   </div>
-                  <div className="font-display text-3xl font-normal text-white">
+                  <div className="font-display text-3xl font-normal text-[#F4F4F0] tabular-nums">
                     {leads.length} Inquiries
                   </div>
-                  <div className="text-[11px] font-mono text-slate-400">
-                    From project scoping cockpit
+                  <div className="text-[11px] font-mono text-slate-500">
+                    From scoping cockpit
                   </div>
                 </div>
               </>
             ) : (
               <>
-                <div className="p-5 rounded-2xl bg-white/[0.02] border border-white/10 space-y-1.5">
+                <div className="p-5 space-y-1.5">
                   <div className="flex justify-between items-center text-xs font-mono text-slate-400">
                     <span>My assigned tasks</span>
                     <span className="text-cyan-400 font-mono">Assigned</span>
                   </div>
-                  <div className="font-display text-3xl font-normal text-white">
+                  <div className="font-display text-3xl font-normal text-[#F4F4F0] tabular-nums">
                     {tasks.filter((t) => (t.assigneeId ? t.assigneeId === session.userId : t.assignee === session.userInitials) && t.status !== 'done').length} Active
                   </div>
-                  <div className="text-[11px] font-mono text-slate-400">
+                  <div className="text-[11px] font-mono text-slate-500">
                     Sprint work queue
                   </div>
                 </div>
 
-                <div className="p-5 rounded-2xl bg-white/[0.02] border border-white/10 space-y-1.5">
+                <div className="p-5 space-y-1.5">
                   <div className="flex justify-between items-center text-xs font-mono text-slate-400">
                     <span>Daily standups</span>
                     <span className="text-emerald-400 font-mono">Verified</span>
                   </div>
-                  <div className="font-display text-3xl font-normal text-white">
+                  <div className="font-display text-3xl font-normal text-[#F4F4F0] tabular-nums">
                     {standups.filter((s) => s.engineer === session.userName).length} Logged
                   </div>
-                  <div className="text-[11px] font-mono text-slate-400">
+                  <div className="text-[11px] font-mono text-slate-500">
                     Your sprint check-ins
                   </div>
                 </div>
@@ -1592,13 +1595,13 @@ export default function FlowHQPage() {
           </div>
 
           {/* Quick Actions Bar */}
-          <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs font-mono text-slate-400">Quick Actions</div>
+          <div className="p-4 bg-[#090C14] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs font-mono text-slate-400 uppercase tracking-wider">Quick Actions</div>
             <div className="flex flex-wrap items-center gap-2">
               {isFounder && (
                 <button
                   onClick={() => setShowAddProjectModal(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#07090E] font-medium text-xs font-mono hover:bg-slate-200 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#F4F4F0] text-[#06080D] font-semibold text-xs font-mono hover:bg-cyan-300 transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>New project</span>
@@ -1606,10 +1609,17 @@ export default function FlowHQPage() {
               )}
               <button
                 onClick={() => setShowAddTaskModal(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white font-mono text-xs border border-white/10 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/5 hover:bg-white/10 text-white font-mono text-xs border border-white/15 transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>New task</span>
+              </button>
+              <button
+                onClick={() => { setActiveTab('ops'); setOpsSubTab('blog'); }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 font-mono text-xs border border-cyan-500/30 transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Write blog</span>
               </button>
               {isFounder ? (
                 <button
@@ -1618,7 +1628,7 @@ export default function FlowHQPage() {
                     setNewMemberPassword(`Flow${Math.floor(1000 + Math.random() * 9000)}!`);
                     setShowAddTeamModal(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white font-mono text-xs border border-white/10 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/5 hover:bg-white/10 text-white font-mono text-xs border border-white/15 transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Onboard client</span>
@@ -1626,7 +1636,7 @@ export default function FlowHQPage() {
               ) : (
                 <button
                   onClick={() => setShowStandupModal(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 font-mono text-xs border border-emerald-500/20 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 font-mono text-xs border border-emerald-500/25 transition-colors"
                 >
                   <FileCheck className="w-3.5 h-3.5" />
                   <span>Log standup</span>
@@ -2327,11 +2337,19 @@ export default function FlowHQPage() {
             </button>
             <button
               onClick={() => setOpsSubTab('timetracking')}
-              className={`px-3 py-1.5 rounded-lg transition-colors ${
+              className={`px-3 py-1.5 transition-colors ${
                 opsSubTab === 'timetracking' ? 'bg-white/10 text-white font-medium' : 'text-slate-400 hover:text-white'
               }`}
             >
               Time Tracking
+            </button>
+            <button
+              onClick={() => setOpsSubTab('blog')}
+              className={`px-3 py-1.5 transition-colors ${
+                opsSubTab === 'blog' ? 'bg-white/10 text-white font-medium' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Blog Studio
             </button>
             {isFounder && (
               <button
@@ -2485,6 +2503,11 @@ export default function FlowHQPage() {
       {/* ================= SUB-TAB: TIME TRACKING ================= */}
       {opsSubTab === 'timetracking' && (
         <TimeTracker tasks={tasks} projects={projects} currentUser={session!} />
+      )}
+
+      {/* ================= SUB-TAB: BLOG STUDIO ================= */}
+      {opsSubTab === 'blog' && (
+        <BlogManager currentUser={session!} isFounder={isFounder} />
       )}
 
       {/* ================= SUB-TAB: SOP LIBRARY ================= */}

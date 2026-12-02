@@ -473,22 +473,21 @@ export default function ClientPortalPage() {
   // ================= VIEW: CLIENT LOGIN SCREEN =================
   if (!session) {
     return (
-      <div className="min-h-[85vh] flex items-center justify-center px-4 py-16">
-        <div className="w-full max-w-md p-8 rounded-2xl bg-white/[0.02] border border-white/10 space-y-6">
+      <div className="min-h-screen bg-[#06080D] bg-grid-architectural flex items-center justify-center px-4 py-16">
+        <div className="w-full max-w-md p-8 bg-[#090C14] border border-white/15 space-y-6">
           
-          <div className="text-center space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.03] border border-white/10 text-slate-300 font-mono text-xs">
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
-              Client delivery portal
+          <div className="space-y-2 border-b border-white/10 pb-5">
+            <div className="font-mono text-[11px] uppercase tracking-wider text-cyan-400">
+              FL // CLIENT TELEMETRY PORTAL
             </div>
-            <h1 className="font-display text-2xl font-normal text-white">Client Portal Access</h1>
-            <p className="text-slate-400 text-xs">
-              Inspect sprint milestones, review quotes, settle invoices, and access production deliverables
+            <h1 className="font-display text-2xl font-normal text-[#F4F4F0]">Client Portal Access</h1>
+            <p className="text-slate-400 text-xs leading-relaxed">
+              Inspect live sprint milestones, review proposals, settle GST invoices, and download verified deliverables
             </p>
           </div>
 
           {errorMsg && (
-            <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
+            <div className="p-3.5 bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{errorMsg}</span>
             </div>
@@ -503,10 +502,10 @@ export default function ClientPortalPage() {
                 id="client-email"
                 type="email"
                 required
-                placeholder="e.g. rohan@droovee.in"
+                placeholder="you@company.com"
                 value={emailInput}
                 onChange={(e) => setEmailInput(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-white/5 border border-white/10 text-white placeholder-slate-400 text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-colors"
+                className="w-full px-3.5 py-2.5 bg-[#06080D] border border-white/15 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-cyan-400 transition-colors"
               />
             </div>
 
@@ -521,14 +520,14 @@ export default function ClientPortalPage() {
                 placeholder="••••••••••••"
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-white/5 border border-white/10 text-white placeholder-slate-400 text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-colors"
+                className="w-full px-3.5 py-2.5 bg-[#06080D] border border-white/15 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-cyan-400 transition-colors"
               />
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full inline-flex items-center justify-center gap-2 bg-white text-[#07090E] font-medium text-sm py-2.5 rounded-lg hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 transition-colors disabled:opacity-50"
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#F4F4F0] text-[#06080D] font-mono font-semibold text-xs py-3 hover:bg-cyan-300 transition-colors disabled:opacity-50"
             >
               {loading ? (
                 <span>Authenticating portal...</span>
@@ -557,10 +556,10 @@ export default function ClientPortalPage() {
 
   // ================= VIEW: AUTHENTICATED CLIENT DASHBOARD =================
   return (
-    <div className="pt-6 sm:pt-8 pb-28 px-4 sm:px-6 max-w-7xl mx-auto space-y-6">
+    <div className="min-h-screen bg-[#06080D] pt-6 sm:pt-8 pb-28 px-4 sm:px-6 max-w-7xl mx-auto space-y-6">
       
       {/* Top Bar Navigation */}
-      <div className="flex items-center justify-between pb-4 border-b border-white/10 gap-3">
+      <div className="flex items-center justify-between p-4 bg-[#090C14] border border-white/10 gap-3">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
@@ -652,81 +651,37 @@ export default function ClientPortalPage() {
 
       {/* Vertical Sidebar + Main Content */}
       <div className="flex flex-col lg:flex-row gap-6 items-start">
-        <aside className="hidden lg:block w-60 shrink-0 p-2 rounded-2xl bg-white/[0.02] border border-white/10 lg:sticky lg:top-6">
-          <div className="px-3 py-2 mb-1 border-b border-white/5">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500">Client Portal</div>
-            <div className="text-xs font-medium text-white truncate mt-0.5">{session.projectName}</div>
+        <aside className="hidden lg:block w-60 shrink-0 p-2 bg-[#090C14] border border-white/10 lg:sticky lg:top-6">
+          <div className="px-3 py-2 mb-1 border-b border-white/10">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-400">Client Portal</div>
+            <div className="text-xs font-medium text-[#F4F4F0] truncate mt-0.5">{session.projectName}</div>
           </div>
-          <nav className="flex flex-row lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible text-xs font-mono">
-            <button
-              onClick={() => setActiveTab('overview')}
-              className={`w-auto lg:w-full px-3 py-2.5 rounded-xl transition-colors whitespace-nowrap flex items-center gap-2.5 text-left ${
-                activeTab === 'overview' ? 'bg-white/10 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-white/[0.03]'
-              }`}
-            >
-              <Layers className="w-4 h-4 shrink-0" />
-              <span>Sprint Overview</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('proposals')}
-              className={`w-auto lg:w-full px-3 py-2.5 rounded-xl transition-colors whitespace-nowrap flex items-center gap-2.5 text-left ${
-                activeTab === 'proposals' ? 'bg-white/10 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-white/[0.03]'
-              }`}
-            >
-              <FileText className="w-4 h-4 shrink-0" />
-              <span>Proposals &amp; Contracts</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('invoices')}
-              className={`w-auto lg:w-full px-3 py-2.5 rounded-xl transition-colors whitespace-nowrap flex items-center gap-2.5 text-left ${
-                activeTab === 'invoices' ? 'bg-white/10 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-white/[0.03]'
-              }`}
-            >
-              <DollarSign className="w-4 h-4 shrink-0" />
-              <span>Invoices &amp; Billing</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('deliverables')}
-              className={`w-auto lg:w-full px-3 py-2.5 rounded-xl transition-colors whitespace-nowrap flex items-center gap-2.5 text-left ${
-                activeTab === 'deliverables' ? 'bg-white/10 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-white/[0.03]'
-              }`}
-            >
-              <Shield className="w-4 h-4 shrink-0" />
-              <span>Deliverables Vault</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('tickets')}
-              className={`w-auto lg:w-full px-3 py-2.5 rounded-xl transition-colors whitespace-nowrap flex items-center gap-2.5 text-left ${
-                activeTab === 'tickets' ? 'bg-white/10 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-white/[0.03]'
-              }`}
-            >
-              <HelpCircle className="w-4 h-4 shrink-0" />
-              <span>Support ({tickets.length})</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('onboarding')}
-              className={`w-auto lg:w-full px-3 py-2.5 rounded-xl transition-colors whitespace-nowrap flex items-center gap-2.5 text-left ${
-                activeTab === 'onboarding' ? 'bg-white/10 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-white/[0.03]'
-              }`}
-            >
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Onboarding</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('feedback')}
-              className={`w-auto lg:w-full px-3 py-2.5 rounded-xl transition-colors whitespace-nowrap flex items-center gap-2.5 text-left ${
-                activeTab === 'feedback' ? 'bg-white/10 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-white/[0.03]'
-              }`}
-            >
-              <Star className="w-4 h-4 shrink-0" />
-              <span>Testimonial</span>
-            </button>
+          <nav className="flex flex-col gap-0.5 text-xs font-mono">
+            {[
+              { id: 'overview', label: 'Sprint Overview', icon: Layers },
+              { id: 'proposals', label: 'Proposals & Contracts', icon: FileText },
+              { id: 'invoices', label: 'Invoices & Billing', icon: DollarSign },
+              { id: 'deliverables', label: 'Deliverables Vault', icon: Shield },
+              { id: 'tickets', label: `Support (${tickets.length})`, icon: HelpCircle },
+              { id: 'onboarding', label: 'Onboarding', icon: CheckCircle2 },
+              { id: 'feedback', label: 'Testimonial', icon: Star },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setActiveTab(item.id as any)}
+                  className={`w-full px-3 py-2.5 transition-colors whitespace-nowrap flex items-center gap-2.5 text-left border-l-2 ${
+                    activeTab === item.id
+                      ? 'border-cyan-400 bg-white/[0.06] text-white font-medium'
+                      : 'border-transparent text-slate-400 hover:text-white hover:bg-white/[0.03]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
           </nav>
         </aside>
 
@@ -736,7 +691,7 @@ export default function ClientPortalPage() {
       {activeTab === 'overview' && (
         <div className="space-y-8">
           {/* Active Project Hero Card */}
-          <div className="p-7 sm:p-9 rounded-2xl bg-white/[0.02] border border-white/10 space-y-6">
+          <div className="p-7 sm:p-9 bg-[#090C14] border border-white/10 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <span className="font-mono text-xs text-slate-400">Build telemetry</span>
@@ -798,7 +753,7 @@ export default function ClientPortalPage() {
               <button
                 type="button"
                 onClick={() => setShowAddonModal(true)}
-                className="inline-flex items-center gap-2 bg-white text-[#07090E] font-medium text-xs px-5 py-2.5 rounded-lg hover:bg-slate-200 transition-colors"
+                className="inline-flex items-center gap-2 bg-[#F4F4F0] text-[#06080D] font-mono font-semibold text-xs px-5 py-3 hover:bg-cyan-300 transition-colors"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Request New Add-on / Update</span>
@@ -808,7 +763,7 @@ export default function ClientPortalPage() {
                   href={session.stagingUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 bg-white/5 hover:bg-white/10 text-white font-mono text-xs px-4 py-2.5 rounded-lg border border-white/10 transition-colors"
+                  className="inline-flex items-center gap-2 bg-[#06080D] hover:border-white/30 text-white font-mono text-xs px-4 py-3 border border-white/15 transition-colors"
                 >
                   <span>Open live site</span>
                   <ExternalLink className="w-3.5 h-3.5" />
