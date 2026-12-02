@@ -2,15 +2,15 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ArrowUpRight, Menu, X, Code2 } from 'lucide-react';
+import { ArrowUpRight, Menu, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 const NAV_LINKS = [
-  { name: 'Services', href: '/services' },
-  { name: 'Work', href: '/work' },
-  { name: 'About', href: '/about' },
-  { name: 'Scoping', href: '/scoping' },
-  { name: 'Blog', href: '/blog' },
+  { num: '01', name: 'Services', href: '/services' },
+  { num: '02', name: 'Work', href: '/work' },
+  { num: '03', name: 'About', href: '/about' },
+  { num: '04', name: 'Scoping', href: '/scoping' },
+  { num: '05', name: 'Journal', href: '/blog' },
 ];
 
 export function Dock() {
@@ -18,7 +18,6 @@ export function Dock() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
 
-  // Hide public navigation dock on internal consoles, admin panels, and client portals
   const isInternalPortal =
     pathname?.startsWith('/flow-hq') ||
     pathname?.startsWith('/client') ||
@@ -26,18 +25,14 @@ export function Dock() {
     pathname?.startsWith('/dashboard') ||
     pathname?.startsWith('/portal');
 
-  // Close mobile menu on Escape
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMobileOpen(false);
-      }
+      if (e.key === 'Escape') setMobileOpen(false);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Close on outside click
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (drawerRef.current && !drawerRef.current.contains(event.target as Node)) {
@@ -56,31 +51,19 @@ export function Dock() {
 
   return (
     <>
-      <div className="fixed top-6 left-0 right-0 z-50 flex justify-center px-4 pointer-events-none">
-        <header className="pointer-events-auto flex items-center justify-between gap-2 sm:gap-3 bg-[#0D111A]/90 backdrop-blur-xl border border-white/10 rounded-full px-3.5 sm:px-4 py-2 shadow-sm max-w-[94vw] sm:max-w-none">
-          
-          {/* Logo */}
-          <Link href="/" className="flex items-center gap-2 mr-1 sm:mr-2 shrink-0">
-            <div className="w-6 h-6 rounded-md bg-white/10 border border-white/10 flex items-center justify-center shrink-0">
-              <Code2 className="w-3.5 h-3.5 text-white" />
-            </div>
-            <span className="font-display font-medium text-xs sm:text-sm text-white tracking-tight whitespace-nowrap">
+      <header className="sticky top-0 z-50 bg-[#06080D]/85 backdrop-blur-xl border-b border-white/[0.08]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          {/* Brand Mark */}
+          <Link href="/" className="flex items-center gap-3 shrink-0 group">
+            <span className="w-7 h-7 border border-white/20 bg-white/[0.03] flex items-center justify-center font-mono text-[11px] font-semibold text-white group-hover:border-cyan-400/60 transition-colors">
+              FL
+            </span>
+            <span className="font-display font-medium text-sm text-[#F4F4F0] tracking-tight whitespace-nowrap">
               The Flow Labs<span className="text-cyan-400">.</span>
             </span>
           </Link>
 
-          {/* Mobile menu button (md and below) */}
-          <button
-            onClick={() => setMobileOpen(true)}
-            className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 hover:text-white transition-colors md:hidden shrink-0"
-            aria-controls="mobile-drawer"
-            aria-expanded={mobileOpen}
-          >
-            <Menu className="w-4 h-4" />
-            <span className="sr-only">Menu</span>
-          </button>
-
-          {/* Desktop navigation (direct dedicated page links) */}
+          {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center gap-1">
             {NAV_LINKS.map((link) => {
               const isActive =
@@ -92,85 +75,108 @@ export function Dock() {
                 <Link
                   key={link.name}
                   href={link.href}
-                  className={`text-xs px-3.5 py-1.5 rounded-full transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono transition-colors whitespace-nowrap ${
                     isActive
-                      ? 'text-white bg-white/10 font-medium'
-                      : 'text-slate-400 hover:text-white hover:bg-white/5'
+                      ? 'text-white bg-white/[0.08] border border-white/15'
+                      : 'text-slate-400 hover:text-white border border-transparent'
                   }`}
                 >
-                  {link.name}
+                  <span className="text-[10px] text-cyan-400/80">{link.num}</span>
+                  <span>{link.name}</span>
                 </Link>
               );
             })}
           </nav>
 
-          {/* CTA Button */}
-          <Link
-            href="/scoping"
-            className="inline-flex items-center gap-1.5 bg-white text-[#07090E] text-xs font-medium px-3.5 sm:px-4 py-1.5 rounded-full hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
-          >
-            <span>Start a build</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </Link>
-        </header>
-      </div>
+          {/* Right Actions */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <Link
+              href="/client"
+              className="hidden sm:inline-flex items-center px-3 py-1.5 text-xs font-mono text-slate-300 hover:text-white border border-white/10 hover:border-white/25 transition-colors whitespace-nowrap"
+            >
+              Client Portal
+            </Link>
+            <Link
+              href="/scoping"
+              className="inline-flex items-center gap-1.5 bg-[#F4F4F0] text-[#06080D] text-xs font-mono font-semibold px-3.5 sm:px-4 py-2 hover:bg-cyan-300 transition-colors whitespace-nowrap"
+            >
+              <span>Scope Build</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
+            <button
+              onClick={() => setMobileOpen(true)}
+              className="p-2 border border-white/10 text-slate-300 hover:text-white hover:border-white/25 transition-colors md:hidden"
+              aria-controls="mobile-drawer"
+              aria-expanded={mobileOpen}
+              aria-label="Open menu"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </header>
 
-      {/* Mobile drawer (standalone top-level overlay with full pointer events) */}
+      {/* Mobile Side-Panel Drawer */}
       {mobileOpen && (
         <div
-          ref={drawerRef}
           id="mobile-drawer"
-          className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 pointer-events-auto"
+          className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex justify-end md:hidden"
           aria-modal="true"
           role="dialog"
         >
-          <div className="bg-[#0D111A] border border-white/20 rounded-2xl p-6 w-full max-w-sm space-y-6 relative shadow-2xl pointer-events-auto">
-            {/* Close button */}
-            <button
-              onClick={() => setMobileOpen(false)}
-              className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
-              aria-label="Close menu"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            {/* Logo */}
-            <div className="text-center mb-4">
-              <div className="w-8 h-8 rounded-md bg-white/10 border border-white/10 mx-auto mb-2 flex items-center justify-center">
-                <Code2 className="w-5 h-5 text-white" />
+          <div
+            ref={drawerRef}
+            className="w-72 max-w-[85vw] h-full bg-[#090C14] border-l border-white/10 p-6 flex flex-col justify-between"
+          >
+            <div className="space-y-6">
+              <div className="flex items-center justify-between pb-4 border-b border-white/10">
+                <span className="font-mono text-xs text-white font-medium">Navigation</span>
+                <button
+                  onClick={() => setMobileOpen(false)}
+                  className="p-1.5 border border-white/10 text-slate-400 hover:text-white"
+                  aria-label="Close menu"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <span className="font-display font-medium text-sm text-white tracking-tight">
-                The Flow Labs<span className="text-cyan-400">.</span>
-              </span>
+
+              <nav className="space-y-1 font-mono text-xs">
+                {NAV_LINKS.map((link) => {
+                  const isActive = pathname === link.href || pathname?.startsWith(link.href + '/');
+                  return (
+                    <Link
+                      key={link.name}
+                      href={link.href}
+                      onClick={() => setMobileOpen(false)}
+                      className={`flex items-center gap-3 px-3 py-3 border-b border-white/5 transition-colors ${
+                        isActive ? 'text-white bg-white/[0.06]' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <span className="text-[10px] text-cyan-400">{link.num}</span>
+                      <span>{link.name}</span>
+                    </Link>
+                  );
+                })}
+              </nav>
             </div>
 
-            {/* Navigation links (direct dedicated page navigation) */}
-            <nav className="space-y-2">
-              {NAV_LINKS.map((link) => (
-                <Link
-                  key={link.name}
-                  href={link.href}
-                  onClick={() => setMobileOpen(false)}
-                  className={`block px-4 py-2.5 rounded-xl text-sm text-slate-200 hover:text-white hover:bg-white/10 transition-colors ${
-                    pathname === link.href || pathname?.startsWith(link.href + '/')
-                      ? 'font-medium bg-white/10 text-white'
-                      : ''
-                  }`}
-                >
-                  {link.name}
-                </Link>
-              ))}
-            </nav>
-
-            {/* CTA */}
-            <Link
-              href="/scoping"
-              onClick={() => setMobileOpen(false)}
-              className="w-full inline-flex items-center justify-center gap-2 bg-white text-[#07090E] font-medium text-sm px-4 py-2.5 rounded-xl hover:bg-slate-200 transition-colors"
-            >
-              <span>Start a build</span>
-              <ArrowUpRight className="w-4 h-4" />
-            </Link>
+            <div className="space-y-2.5 pt-4 border-t border-white/10 font-mono text-xs">
+              <Link
+                href="/client"
+                onClick={() => setMobileOpen(false)}
+                className="w-full inline-flex items-center justify-center border border-white/15 text-slate-200 py-2.5 hover:border-white/30"
+              >
+                Client Portal
+              </Link>
+              <Link
+                href="/scoping"
+                onClick={() => setMobileOpen(false)}
+                className="w-full inline-flex items-center justify-center gap-1.5 bg-[#F4F4F0] text-[#06080D] font-semibold py-2.5 hover:bg-cyan-300"
+              >
+                <span>Scope Your Build</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
         </div>
       )}

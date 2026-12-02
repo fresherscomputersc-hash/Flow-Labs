@@ -41,7 +41,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="font-body bg-[#07090E] text-[#F8FAFC] antialiased selection:bg-neon-cyan/30 selection:text-white relative">
+      <body className="font-body bg-[#06080D] text-[#F4F4F0] antialiased selection:bg-cyan-400/30 selection:text-white relative">
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[999] focus:px-4 focus:py-2 focus:bg-cyan-400 focus:text-slate-950 focus:font-mono focus:text-xs focus:font-semibold focus:rounded-md focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-cyan-300"

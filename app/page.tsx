@@ -1,290 +1,333 @@
 import Link from 'next/link';
-import { ArrowRight, Layers, Database, Cpu, Terminal, Shield } from 'lucide-react';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { HeroFlowBackground } from '@/components/3d/HeroFlowBackground';
 
 export default function HomePage() {
   return (
-    <div className="pt-24 pb-24 px-4 sm:px-6 max-w-6xl mx-auto space-y-32">
-      
-      {/* ================= 1. HERO SECTION ================= */}
-      <section className="relative text-center max-w-4xl mx-auto pt-8 sm:pt-16 pb-6">
-        {/* Integrated 3D ambient particle wave canvas */}
+    <div className="relative">
+      {/* ================= 1. ASYMMETRIC ARCHITECTURAL HERO ================= */}
+      <section className="relative overflow-hidden border-b border-white/[0.08] bg-grid-architectural">
         <HeroFlowBackground />
 
-        {/* Studio Eyebrow */}
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.03] border border-white/10 mb-8 backdrop-blur-sm">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-          <span className="font-mono text-xs text-slate-300">
-            Four production builds a month. 100% in-house.
-          </span>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-20 sm:pt-28 pb-20 sm:pb-24">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-end">
+            {/* Left: Primary Narrative */}
+            <div className="lg:col-span-7 space-y-7">
+              <div className="animate-reveal inline-flex items-center gap-2.5 px-3 py-1.5 border border-white/15 bg-[#06080D]/80 backdrop-blur-md font-mono text-[11px] uppercase tracking-wider text-slate-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                <span>Bhubaneswar · 4 Builds / Month Cap · 100% In-House</span>
+              </div>
+
+              <h1 className="animate-reveal-delay-1 font-display text-4xl sm:text-6xl lg:text-[64px] font-normal tracking-tight text-[#F4F4F0] leading-[1.03]">
+                We build the software your business actually runs on.
+              </h1>
+
+              <p className="animate-reveal-delay-2 text-slate-300/90 text-base sm:text-lg max-w-2xl leading-relaxed">
+                A founder-led product engineering studio. No account managers, no outsourced junior code, and no opaque hourly billing — just senior engineers shipping your web platform, cloud backend, or AI system with a live Client Portal to track every milestone.
+              </p>
+
+              <div className="animate-reveal-delay-3 flex flex-wrap items-center gap-3 pt-2">
+                <Link
+                  href="/scoping"
+                  className="inline-flex items-center gap-2 bg-[#F4F4F0] text-[#06080D] font-mono font-semibold text-xs sm:text-sm px-6 py-3.5 hover:bg-cyan-300 transition-colors"
+                >
+                  <span>Scope your project</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+                <Link
+                  href="/work"
+                  className="inline-flex items-center gap-2 border border-white/20 bg-[#06080D]/70 hover:border-white/40 text-[#F4F4F0] font-mono text-xs sm:text-sm px-6 py-3.5 transition-colors"
+                >
+                  <span>Inspect shipped work</span>
+                  <ArrowUpRight className="w-4 h-4 text-cyan-400" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Right: Studio Telemetry & Risk-Reversal Spec Panel */}
+            <div className="lg:col-span-5 animate-reveal-delay-2">
+              <div className="border border-white/15 bg-[#090C14]/90 backdrop-blur-xl">
+                <div className="px-5 py-3 border-b border-white/10 flex items-center justify-between font-mono text-[11px] text-slate-400">
+                  <span>STUDIO TELEMETRY // SLA</span>
+                  <span className="text-emerald-400">● ACCEPTING Q4 BUILDS</span>
+                </div>
+                <div className="grid grid-cols-2 divide-x divide-y divide-white/10">
+                  <div className="p-5 space-y-1">
+                    <div className="font-display text-2xl sm:text-3xl text-white tabular-nums">0%</div>
+                    <div className="font-mono text-[11px] text-slate-400">Outsourced code</div>
+                  </div>
+                  <div className="p-5 space-y-1">
+                    <div className="font-display text-2xl sm:text-3xl text-white tabular-nums">4 / mo</div>
+                    <div className="font-mono text-[11px] text-slate-400">Active build ceiling</div>
+                  </div>
+                  <div className="p-5 space-y-1">
+                    <div className="font-display text-2xl sm:text-3xl text-cyan-400 tabular-nums">48h</div>
+                    <div className="font-mono text-[11px] text-slate-400">Architecture &amp; quote SLA</div>
+                  </div>
+                  <div className="p-5 space-y-1">
+                    <div className="font-display text-2xl sm:text-3xl text-white tabular-nums">100%</div>
+                    <div className="font-mono text-[11px] text-slate-400">Fixed-price sprints</div>
+                  </div>
+                </div>
+                <div className="px-5 py-3.5 border-t border-white/10 flex items-center justify-between text-xs font-mono">
+                  <span className="text-slate-400">Already a client?</span>
+                  <Link href="/client" className="text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1">
+                    <span>Open Client Portal</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-
-        {/* Hero Headline (Solid, un-accented, authoritative typography) */}
-        <h1 className="font-display text-4xl sm:text-6xl md:text-7xl font-normal tracking-tight text-white leading-[1.08] mb-6">
-          Engineering interfaces, scaled systems, and applied intelligence.
-        </h1>
-
-        {/* Subtitle with bounded line length */}
-        <p className="text-slate-400 text-base sm:text-lg max-w-xl mx-auto leading-relaxed mb-10">
-          We are a three-person engineering studio building digital products for ambitious teams. Zero account managers, fixed sprint pricing, and direct collaboration with the founders writing your code.
-        </p>
-
-        {/* Action CTAs (Clean, solid, no hover jump or glow) */}
-        <div className="flex flex-wrap items-center justify-center gap-3 mb-16">
-          <Link
-            href="/scoping"
-            className="inline-flex items-center gap-2 bg-white text-[#07090E] font-medium text-sm px-6 py-2.5 rounded-full hover:bg-slate-200 transition-colors"
-          >
-            <span>Scope your project</span>
-            <ArrowRight className="w-4 h-4" />
-          </Link>
-          <Link
-            href="/work"
-            className="inline-flex items-center gap-2 bg-white/[0.04] hover:bg-white/[0.08] text-white font-medium text-sm px-6 py-2.5 rounded-full border border-white/10 transition-colors"
-          >
-            <span>View shipped work</span>
-          </Link>
-        </div>
-
-        {/* Studio Commitments (Clean horizontal telemetry, tabular figures) */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-5 rounded-2xl bg-white/[0.02] border border-white/10 backdrop-blur-md">
-          <div className="text-left px-3 py-1">
-            <div className="font-display text-2xl font-normal text-white">0%</div>
-            <div className="text-xs text-slate-400 mt-0.5">Outsourced code</div>
-          </div>
-          <div className="text-left px-3 py-1 border-l border-white/5">
-            <div className="font-display text-2xl font-normal text-white">4 / mo</div>
-            <div className="text-xs text-slate-400 mt-0.5">Production cap</div>
-          </div>
-          <div className="text-left px-3 py-1 border-l border-white/5">
-            <div className="font-display text-2xl font-normal text-white">3</div>
-            <div className="text-xs text-slate-400 mt-0.5">Founders on duty</div>
-          </div>
-          <div className="text-left px-3 py-1 border-l border-white/5">
-            <div className="font-display text-2xl font-normal text-white">48h</div>
-            <div className="text-xs text-slate-400 mt-0.5">Direct scoping SLA</div>
-          </div>
-        </div>
-
       </section>
 
-      {/* ================= 2. ASYMMETRIC SERVICES BREAKDOWN ================= */}
-      <section className="space-y-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          
-          {/* Left Column: Studio Architecture Philosophy */}
-          <div className="lg:col-span-5 space-y-5">
-            <span className="font-mono text-xs text-slate-400">Engineering layers</span>
-            <h2 className="font-display text-3xl sm:text-4xl font-normal text-white leading-tight">
-              A cohesive architecture stack. Built by one team.
+      {/* ================= 2. LIVE PRODUCTION TICKER ================= */}
+      <div className="border-b border-white/[0.08] bg-[#090C14] overflow-hidden py-3">
+        <div className="animate-marquee font-mono text-[11px] tracking-wider text-slate-400 uppercase">
+          {[0, 1].map((dup) => (
+            <div key={dup} className="flex items-center gap-8 pr-8 shrink-0">
+              <span>DROOVEE.COM <span className="text-emerald-400">● LIVE CHAUFFEUR PLATFORM</span></span>
+              <span className="text-white/20">/</span>
+              <span>VALEOUS <span className="text-cyan-400">● DOUBLE-ENTRY LEDGER &amp; BOOKING ENGINE</span></span>
+              <span className="text-white/20">/</span>
+              <span>DRISHTI <span className="text-emerald-400">● YOLOV8 EDGE VISION AI</span></span>
+              <span className="text-white/20">/</span>
+              <span>FLOW HQ <span className="text-cyan-400">● CLIENT TELEMETRY &amp; STUDIO OS</span></span>
+              <span className="text-white/20">/</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ================= 3. CUSTOMER PSYCHOLOGY: WHY CLIENTS CHOOSE US ================= */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-20 sm:py-24 border-b border-white/[0.08]">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+          <div className="space-y-2 max-w-2xl">
+            <div className="font-mono text-xs text-cyan-400 uppercase tracking-wider">Why founders &amp; operators work with us</div>
+            <h2 className="font-display text-3xl sm:text-4xl font-normal text-[#F4F4F0]">
+              Built to eliminate the three risks of hiring a software agency.
             </h2>
+          </div>
+          <Link href="/about" className="font-mono text-xs text-slate-300 hover:text-white inline-flex items-center gap-1.5 shrink-0">
+            <span>Read our studio manifesto</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 border border-white/10 divide-y md:divide-y-0 md:divide-x divide-white/10 bg-[#090C14]/60">
+          <div className="p-7 sm:p-8 space-y-3">
+            <div className="font-mono text-xs text-cyan-400">01 / ZERO DELEGATION</div>
+            <h3 className="font-display text-xl text-white">You talk directly to the engineers</h3>
             <p className="text-slate-400 text-sm leading-relaxed">
-              Most projects fail in the handoff between frontend designers and backend contractors. We build the full vertical stack under one roof — ensuring database schemas, APIs, and user interfaces evolve in sync.
+              Senior partners never sell your project and hand it to junior freelancers. The founders who scope your architecture are the exact people writing your frontend, database schemas, and APIs.
+            </p>
+          </div>
+          <div className="p-7 sm:p-8 space-y-3">
+            <div className="font-mono text-xs text-cyan-400">02 / LIVE TRANSPARENCY</div>
+            <h3 className="font-display text-xl text-white">Your own Client Telemetry Portal</h3>
+            <p className="text-slate-400 text-sm leading-relaxed">
+              Never chase an agency for a status update. Log into your dedicated portal anytime to see real-time completion %, sprint changelogs, GST invoices, deliverables, and request new add-ons in one click.
+            </p>
+          </div>
+          <div className="p-7 sm:p-8 space-y-3">
+            <div className="font-mono text-xs text-cyan-400">03 / FIXED INVESTMENT</div>
+            <h3 className="font-display text-xl text-white">Upfront fixed-price sprints</h3>
+            <p className="text-slate-400 text-sm leading-relaxed">
+              We cap intake at 4 builds a month so every product gets deep architectural focus. You know the exact deliverables, timeline, and INR investment before a single line of code is written.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* ================= 4. ENGINEERING DISCIPLINES ================= */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-20 sm:py-24 border-b border-white/[0.08]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
+          <div className="lg:col-span-5 space-y-5 lg:sticky lg:top-24">
+            <div className="font-mono text-xs text-cyan-400 uppercase tracking-wider">Full-Stack Execution</div>
+            <h2 className="font-display text-3xl sm:text-4xl font-normal text-[#F4F4F0] leading-tight">
+              One cohesive stack. Zero broken handoffs.
+            </h2>
+            <p className="text-slate-400 text-sm sm:text-base leading-relaxed">
+              Products stall when UI designers, backend contractors, and AI vendors work in silos. We engineer all three layers under one roof so your interface, ledger, and automation evolve together.
             </p>
             <div className="pt-2">
               <Link
                 href="/services"
-                className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-300 hover:text-white transition-colors"
+                className="inline-flex items-center gap-2 font-mono text-xs text-white border border-white/15 px-4 py-2.5 hover:border-cyan-400/60 transition-colors"
               >
-                <span>Read detailed architecture specs</span>
+                <span>Explore architecture specs</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>
           </div>
 
-          {/* Right Column: Layer Stack */}
-          <div className="lg:col-span-7 space-y-4">
-            
-            {/* Layer 1 */}
-            <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-slate-300">
-                    <Layers className="w-3.5 h-3.5" />
-                  </div>
-                  <h3 className="font-display text-lg font-medium text-white">Interfaces &amp; Design Systems</h3>
-                </div>
-                <span className="font-mono text-xs text-slate-400">Next.js 15, Three.js</span>
+          <div className="lg:col-span-7 border border-white/10 divide-y divide-white/10">
+            <div className="p-6 sm:p-8 space-y-3 hover:bg-white/[0.02] transition-colors">
+              <div className="flex items-center justify-between gap-4">
+                <span className="font-mono text-xs text-slate-500">LAYER 01</span>
+                <span className="font-mono text-xs text-cyan-400">Next.js 15 · Three.js · Tailwind</span>
               </div>
-              <p className="text-slate-400 text-xs sm:text-sm leading-relaxed">
-                Tactile web applications built with micro-interactions, responsive typography, and sub-second paint times. No template bloat.
+              <h3 className="font-display text-xl text-white">Interfaces &amp; Design Systems</h3>
+              <p className="text-slate-400 text-sm leading-relaxed">
+                Fast, tactile web and mobile interfaces engineered with custom design tokens, WCAG 2.2 accessibility, interactive WebGL, and sub-second first paint.
               </p>
             </div>
 
-            {/* Layer 2 */}
-            <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-slate-300">
-                    <Database className="w-3.5 h-3.5" />
-                  </div>
-                  <h3 className="font-display text-lg font-medium text-white">Cloud Platforms &amp; Relational Schemas</h3>
-                </div>
-                <span className="font-mono text-xs text-slate-400">PostgreSQL, Supabase RLS</span>
+            <div className="p-6 sm:p-8 space-y-3 hover:bg-white/[0.02] transition-colors">
+              <div className="flex items-center justify-between gap-4">
+                <span className="font-mono text-xs text-slate-500">LAYER 02</span>
+                <span className="font-mono text-xs text-cyan-400">PostgreSQL 17 · RLS · BullMQ · Razorpay</span>
               </div>
-              <p className="text-slate-400 text-xs sm:text-sm leading-relaxed">
-                Normalized database schemas, row-level security boundaries, background queue workers, and automated GST billing pipelines.
+              <h3 className="font-display text-xl text-white">Cloud Platforms, Ledgers &amp; APIs</h3>
+              <p className="text-slate-400 text-sm leading-relaxed">
+                Normalized PostgreSQL schemas, row-level security isolation, double-entry financial ledgers, idempotent payment webhooks, and automated GST invoicing.
               </p>
             </div>
 
-            {/* Layer 3 */}
-            <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-slate-300">
-                    <Cpu className="w-3.5 h-3.5" />
-                  </div>
-                  <h3 className="font-display text-lg font-medium text-white">Applied Intelligence &amp; Autonomous Flows</h3>
-                </div>
-                <span className="font-mono text-xs text-slate-400">Claude 3.5, pgvector</span>
+            <div className="p-6 sm:p-8 space-y-3 hover:bg-white/[0.02] transition-colors">
+              <div className="flex items-center justify-between gap-4">
+                <span className="font-mono text-xs text-slate-500">LAYER 03</span>
+                <span className="font-mono text-xs text-cyan-400">RAG · pgvector · YOLOv8 · WhatsApp API</span>
               </div>
-              <p className="text-slate-400 text-xs sm:text-sm leading-relaxed">
-                Contextual RAG engines, vector search, Meta WhatsApp Cloud bots, and self-healing backend cron automation.
+              <h3 className="font-display text-xl text-white">Applied Intelligence &amp; Automation</h3>
+              <p className="text-slate-400 text-sm leading-relaxed">
+                Production LLM workflows, vector search, edge computer vision pipelines, and automated WhatsApp/email operational alerts that remove manual overhead.
               </p>
             </div>
-
           </div>
-
         </div>
       </section>
 
-      {/* ================= 3. PRODUCTION WORK SPOTLIGHT ================= */}
-      <section className="space-y-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <span className="font-mono text-xs text-slate-400">Production cases</span>
-            <h2 className="font-display text-2xl sm:text-3xl font-medium text-white mt-1">
-              Shipped software handling real transactions.
+      {/* ================= 5. SHIPPED PRODUCTION SYSTEMS ================= */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-20 sm:py-24 border-b border-white/[0.08]">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-12">
+          <div className="space-y-2">
+            <div className="font-mono text-xs text-cyan-400 uppercase tracking-wider">Production Proof</div>
+            <h2 className="font-display text-3xl sm:text-4xl font-normal text-[#F4F4F0]">
+              Real software handling live users &amp; transactions.
             </h2>
           </div>
-          <Link
-            href="/work"
-            className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-300 hover:text-white transition-colors"
-          >
+          <Link href="/work" className="font-mono text-xs text-slate-300 hover:text-white inline-flex items-center gap-1.5">
             <span>View all case studies</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
 
-        {/* Featured Case Study: Droovee */}
-        <div className="p-8 sm:p-10 rounded-2xl bg-white/[0.02] border border-white/10 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <span className="font-mono text-xs text-slate-400">Urban mobility platform</span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-mono w-fit">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-              Live in production
-            </span>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Droovee */}
+          <div className="border border-white/10 bg-[#090C14]/70 p-7 sm:p-8 flex flex-col justify-between space-y-6">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between font-mono text-xs">
+                <span className="text-slate-400">01 / URBAN MOBILITY</span>
+                <span className="text-emerald-400">● LIVE · DROOVEE.COM</span>
+              </div>
+              <h3 className="font-display text-2xl text-white">
+                Droovee — Chauffeur &amp; Fleet Operations Platform
+              </h3>
+              <p className="text-slate-400 text-sm leading-relaxed">
+                End-to-end transportation operating system with dynamic distance pricing, monthly subscription plans, pickup-drop attendance, staff booking controls, and automated email &amp; WhatsApp owner alerts.
+              </p>
+            </div>
+            <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 font-mono text-xs">
+              <span className="text-slate-400">&lt; 120ms P95 · PostgreSQL RLS · Next.js</span>
+              <a
+                href="https://droovee.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1"
+              >
+                <span>Visit droovee.com</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </a>
+            </div>
           </div>
 
-          <h3 className="font-display text-2xl sm:text-3xl font-medium text-white">
-            Droovee — On-Demand Chauffeur &amp; Fleet Operations Platform
-          </h3>
-
-          <p className="text-slate-400 text-sm sm:text-base leading-relaxed max-w-3xl">
-            A complete multi-tenant digital transportation operating system powering premium chauffeur reservations. Features real-time distance calculation algorithms, driver assignment matrices, customer self-service, and automated GST invoicing.
-          </p>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-white/[0.02] border border-white/5 font-mono text-xs">
-            <div>
-              <span className="text-slate-400 block text-[11px]">Role</span>
-              <strong className="text-white text-xs">Full Architecture</strong>
-            </div>
-            <div>
-              <span className="text-slate-400 block text-[11px]">Latency</span>
-              <strong className="text-slate-300 text-xs">&lt; 120ms P95</strong>
-            </div>
-            <div>
-              <span className="text-slate-400 block text-[11px]">Database</span>
-              <strong className="text-white text-xs">PostgreSQL + RLS</strong>
-            </div>
-            <div>
-              <span className="text-slate-400 block text-[11px]">Stack</span>
-              <strong className="text-slate-300 text-xs">Next.js 15, Supabase</strong>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ================= 4. FOUNDERS & DIRECT ACCESS ================= */}
-      <section className="space-y-6">
-        <div>
-          <span className="font-mono text-xs text-slate-400">Team</span>
-          <h2 className="font-display text-2xl sm:text-3xl font-medium text-white mt-1">
-            Three founders. Direct engineering communication.
-          </h2>
-          <p className="text-slate-400 text-sm max-w-xl mt-1.5">
-            When you build with The Flow Labs, you work directly with the three founding engineers.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          <div className="p-5 rounded-xl bg-white/[0.02] border border-white/10 space-y-3">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center font-mono text-xs text-white">
-                SR
+          {/* Valueous */}
+          <div className="border border-white/10 bg-[#090C14]/70 p-7 sm:p-8 flex flex-col justify-between space-y-6">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between font-mono text-xs">
+                <span className="text-slate-400">02 / MULTI-TENANT MARKETPLACE</span>
+                <span className="text-cyan-400">● ACTIVE SPRINT · RENDER</span>
               </div>
-              <div>
-                <div className="font-medium text-white text-sm">Smruti Ranjan</div>
-                <div className="text-xs text-slate-400">Founder, Systems and AI</div>
-              </div>
+              <h3 className="font-display text-2xl text-white">
+                Valueous — Booking Engine, Double-Entry Ledger &amp; Creator Commerce
+              </h3>
+              <p className="text-slate-400 text-sm leading-relaxed">
+                Enterprise PostgreSQL 17 + Drizzle architecture featuring 5-minute Redis/BullMQ reservation holds, a 12-state booking machine, append-only double-entry ledger, OTP/TOTP MFA, and single-use QR check-ins.
+              </p>
             </div>
-            <p className="text-slate-400 text-xs leading-relaxed">
-              Architects high-throughput backends, distributed PostgreSQL schemas, and custom AI inference pipelines.
-            </p>
-          </div>
-
-          <div className="p-5 rounded-xl bg-white/[0.02] border border-white/10 space-y-3">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center font-mono text-xs text-white">
-                BW
-              </div>
-              <div>
-                <div className="font-medium text-white text-sm">Biswash</div>
-                <div className="text-xs text-slate-400">Co-founder, Cloud Systems</div>
-              </div>
+            <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 font-mono text-xs">
+              <span className="text-slate-400">PG17 · Redis · BullMQ · OpenAPI v1</span>
+              <a
+                href="https://valueous.onrender.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1"
+              >
+                <span>Open staging</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </a>
             </div>
-            <p className="text-slate-400 text-xs leading-relaxed">
-              Oversees cloud infrastructure, continuous deployment reliability, and enterprise platform security.
-            </p>
-          </div>
-
-          <div className="p-5 rounded-xl bg-white/[0.02] border border-white/10 space-y-3">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center font-mono text-xs text-white">
-                AP
-              </div>
-              <div>
-                <div className="font-medium text-white text-sm">Arpita</div>
-                <div className="text-xs text-slate-400">Co-founder, Interfaces and Design</div>
-              </div>
-            </div>
-            <p className="text-slate-400 text-xs leading-relaxed">
-              Crafts responsive user experiences, interactive 3D web applications, and precision design systems.
-            </p>
           </div>
         </div>
       </section>
 
-      {/* ================= 5. SCOPING CALLOUT ================= */}
-      <section className="p-8 sm:p-12 rounded-2xl bg-white/[0.02] border border-white/10 text-center space-y-4">
-        <span className="font-mono text-xs text-slate-400">Project Scoping Cockpit</span>
-        <h2 className="font-display text-2xl sm:text-4xl font-medium text-white max-w-xl mx-auto">
-          Calculate your build investment in seconds
-        </h2>
-        <p className="text-slate-400 text-sm max-w-lg mx-auto leading-relaxed">
-          Select your architectural modules and synthesize an upfront fixed-price quote with guaranteed sprint delivery.
-        </p>
-        <div className="pt-2">
+      {/* ================= 6. TEAM & LEADERSHIP ================= */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-20 sm:py-24 border-b border-white/[0.08]">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+          <div className="space-y-2">
+            <div className="font-mono text-xs text-cyan-400 uppercase tracking-wider">The Studio Team</div>
+            <h2 className="font-display text-3xl sm:text-4xl font-normal text-[#F4F4F0]">
+              Founder-led engineering, operations, and legal clarity.
+            </h2>
+          </div>
+          <Link href="/about" className="font-mono text-xs text-slate-300 hover:text-white inline-flex items-center gap-1.5">
+            <span>Meet the full team</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 border border-white/10 divide-y sm:divide-y-0 sm:divide-x divide-white/10">
+          {[
+            { init: 'SR', name: 'Smruti Ranjan', role: 'Founder · Systems & AI' },
+            { init: 'BW', name: 'Biswash', role: 'Co-founder · Cloud & QA' },
+            { init: 'AP', name: 'Arpita', role: 'Co-founder · Design & UI' },
+            { init: 'PY', name: 'Piyush', role: 'Ops & Cybersecurity' },
+            { init: 'KK', name: 'Kamal Kant Nayak', role: 'Legal Team' },
+          ].map((m) => (
+            <div key={m.name} className="p-6 space-y-3 bg-[#090C14]/40">
+              <div className="font-mono text-xs text-cyan-400">{m.init}</div>
+              <div>
+                <div className="font-display text-base text-white font-medium">{m.name}</div>
+                <div className="font-mono text-[11px] text-slate-400 mt-1">{m.role}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* ================= 7. FINAL SCOPING CTA ================= */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-20 sm:py-28">
+        <div className="border border-white/15 bg-[#090C14] p-8 sm:p-14 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+          <div className="space-y-3 max-w-2xl">
+            <div className="font-mono text-xs text-cyan-400 uppercase tracking-wider">Fixed-Price Scoping Cockpit</div>
+            <h2 className="font-display text-3xl sm:text-4xl font-normal text-[#F4F4F0]">
+              Know your exact build cost and sprint timeline in 60 seconds.
+            </h2>
+            <p className="text-slate-400 text-sm sm:text-base leading-relaxed">
+              Select the modules you need, get an instant architecture estimate, and lock a direct technical review with our founders within 48 hours.
+            </p>
+          </div>
           <Link
             href="/scoping"
-            className="inline-flex items-center gap-2 bg-white text-[#07090E] font-medium text-sm px-6 py-2.5 rounded-full hover:bg-slate-200 transition-colors"
+            className="inline-flex items-center justify-center gap-2 bg-[#F4F4F0] text-[#06080D] font-mono font-semibold text-sm px-7 py-4 hover:bg-cyan-300 transition-colors shrink-0"
           >
-            <span>Open scoping cockpit</span>
+            <span>Launch Scoping Cockpit</span>
             <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
       </section>
-
     </div>
   );
 }
