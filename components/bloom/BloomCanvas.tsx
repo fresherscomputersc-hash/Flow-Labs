@@ -1,0 +1,877 @@
+'use client';
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import {
+  FLOWERS,
+  MESSAGE_PRESETS,
+  getPhaseFromProgress,
+  type AnimationStyle,
+  type BloomPhase,
+  type FlowerType,
+  type MessageType,
+  type PhraseEntry,
+} from '@/lib/bloom-data';
+
+export interface BloomCanvasProps {
+  flowerType: FlowerType;
+  messageType: MessageType;
+  animationStyle: AnimationStyle;
+  photoUrl?: string | null;
+  recipientName?: string | null;
+  senderName?: string | null;
+  customNote?: string | null;
+  progress: number;
+  isPlaying: boolean;
+  onProgressChange?: (next: number) => void;
+  onPhaseChange?: (phase: BloomPhase) => void;
+  onLog?: (line: string) => void;
+  showOverlays?: boolean;
+  className?: string;
+}
+
+interface ParticleDatum {
+  budPos: [number, number, number];
+  flowerPos: [number, number, number];
+  color: [number, number, number];
+  role: number; // 0 = stem/leaf/calyx, 1 = petal/core
+  unfurl: number; // 0 = outer (unfurls early), 1 = inner (unfurls later)
+  cellIndex: number;
+  size: number;
+}
+
+const PARTICLE_COUNT = 4200;
+const CYCLE_DURATION_SEC = 28;
+
+function hexToRgb(hex: string): [number, number, number] {
+  const c = new THREE.Color(hex);
+  return [c.r, c.g, c.b];
+}
+
+function lerp3(
+  a: [number, number, number],
+  b: [number, number, number],
+  t: number
+): [number, number, number] {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+function createGlyphAtlas(phrases: PhraseEntry[]): THREE.CanvasTexture {
+  const size = 2048;
+  const grid = 8;
+  const cellSize = size / grid;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (let i = 0; i < grid * grid; i++) {
+      const phrase = phrases[i % phrases.length];
+      const col = i % grid;
+      const row = Math.floor(i / grid);
+      const cx = col * cellSize + cellSize / 2;
+      const cy = row * cellSize + cellSize / 2;
+
+      let fontSize = 46;
+      ctx.font = `600 ${fontSize}px "Inter", "Noto Sans", system-ui, sans-serif`;
+      let measured = ctx.measureText(phrase.text).width;
+      const maxWidth = cellSize * 0.86;
+      while (measured > maxWidth && fontSize > 16) {
+        fontSize -= 2;
+        ctx.font = `600 ${fontSize}px "Inter", "Noto Sans", system-ui, sans-serif`;
+        measured = ctx.measureText(phrase.text).width;
+      }
+
+      ctx.shadowColor = 'rgba(255,255,255,0.45)';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(phrase.text, cx, cy);
+      ctx.shadowBlur = 0;
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+  return texture;
+}
+
+function generateFlowerParticles(flowerType: FlowerType): ParticleDatum[] {
+  const meta = FLOWERS[flowerType];
+  const c0 = hexToRgb(meta.palette[0]);
+  const c1 = hexToRgb(meta.palette[1]);
+  const c2 = hexToRgb(meta.palette[2]);
+  const stemRgb = hexToRgb(meta.stemColor);
+  const particles: ParticleDatum[] = [];
+
+  const stemCount = Math.floor(PARTICLE_COUNT * 0.24);
+  const headCount = PARTICLE_COUNT - stemCount;
+
+  // Deterministic pseudo-random helper for stable geometry across renders
+  let seed = flowerType.charCodeAt(0) * 1337 + 42;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  // 1. Stem, leaves & calyx/branch
+  for (let i = 0; i < stemCount; i++) {
+    const t = i / stemCount;
+    let fx = 0;
+    let fy = 0;
+    let fz = 0;
+    let color: [number, number, number] = stemRgb;
+
+    if (flowerType === 'sakura') {
+      // Sweeping dark-wood branch from bottom-left to upper-right
+      const bt = t;
+      fx = (bt - 0.5) * 6.4;
+      fy = -1.6 + Math.sin(bt * Math.PI * 0.85) * 2.1 + (bt - 0.5) * 0.6;
+      fz = Math.cos(bt * 3.1) * 0.65 + (rand() - 0.5) * 0.16;
+      if (i % 5 === 0) {
+        // Sub-twig
+        const sub = (rand() - 0.5) * 1.4;
+        fx += sub * 0.6;
+        fy += Math.abs(sub) * 0.45;
+      }
+      color = lerp3(stemRgb, [0.45, 0.28, 0.16], rand() * 0.5);
+    } else if (flowerType === 'lotus' && i < stemCount * 0.35) {
+      // Floating lotus pad at base
+      const angle = rand() * Math.PI * 2;
+      const rad = Math.sqrt(rand()) * 2.8;
+      // Notch in lotus pad
+      const a = Math.abs(angle - 0.4) < 0.18 ? angle + 0.35 : angle;
+      fx = Math.cos(a) * rad;
+      fz = Math.sin(a) * rad;
+      fy = -2.3 + Math.sin(rad * 1.5) * 0.08;
+      color = lerp3(stemRgb, [0.06, 0.45, 0.32], rad / 2.8);
+    } else if (i > stemCount * 0.78) {
+      // 5-point calyx / sepals or 2 serrated leaves
+      if (i > stemCount * 0.9) {
+        const sepalIdx = i % 5;
+        const sa = (sepalIdx / 5) * Math.PI * 2;
+        const st = rand();
+        fx = Math.cos(sa) * (0.25 + st * 0.85);
+        fz = Math.sin(sa) * (0.25 + st * 0.85);
+        fy = 0.55 - st * 0.35;
+        color = lerp3(stemRgb, [0.1, 0.55, 0.25], st);
+      } else {
+        const side = i % 2 === 0 ? 1 : -1;
+        const lt = rand();
+        const lw = Math.sin(lt * Math.PI) * 0.55;
+        fx = side * (0.25 + lt * 1.45);
+        fy = -1.1 + side * 0.35 + lt * 0.45 + (rand() - 0.5) * 0.08;
+        fz = (rand() - 0.5) * lw;
+        color = lerp3(stemRgb, [0.15, 0.65, 0.32], lt);
+      }
+    } else {
+      // Main curved stem
+      const st = t;
+      fy = -2.8 + st * 3.45;
+      fx = Math.sin(st * Math.PI * 1.1) * 0.28 + (rand() - 0.5) * 0.1;
+      fz = Math.cos(st * Math.PI * 0.9) * 0.16 + (rand() - 0.5) * 0.1;
+      color = lerp3([0.08, 0.48, 0.24], stemRgb, st);
+    }
+
+    const theta = rand() * Math.PI * 2;
+    const phi = Math.acos(2 * rand() - 1);
+    const r = 0.35 + rand() * 0.65;
+
+    particles.push({
+      budPos: [r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi) + 0.6, r * Math.sin(phi) * Math.sin(theta)],
+      flowerPos: [fx, fy, fz],
+      color,
+      role: 0,
+      unfurl: t,
+      cellIndex: i % 64,
+      size: 0.16 + rand() * 0.1,
+    });
+  }
+
+  // 2. Flower head (petals + center)
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+
+  for (let i = 0; i < headCount; i++) {
+    const t = i / headCount;
+    let fx = 0;
+    let fy = 0;
+    let fz = 0;
+    let color: [number, number, number] = c1;
+    let unfurl = 1 - t; // outer unfurls first
+
+    if (flowerType === 'rose') {
+      const petalCount = 34;
+      const pIdx = i % petalCount;
+      const ringT = pIdx / petalCount; // 0 = inner, 1 = outer
+      const angle = pIdx * goldenAngle;
+      const u = rand(); // radial along petal
+      const v = (rand() - 0.5) * 2; // width across petal
+
+      const radius = 0.25 + ringT * 1.95 + u * (0.45 + ringT * 0.55);
+      const cup = Math.pow(u, 1.35) * (1.25 - ringT * 0.55) + (1 - ringT) * 0.65;
+      const spreadAngle = angle + v * (0.35 + ringT * 0.22);
+
+      fx = Math.cos(spreadAngle) * radius * (0.85 + Math.cos(v * 1.2) * 0.15);
+      fz = Math.sin(spreadAngle) * radius * (0.85 + Math.cos(v * 1.2) * 0.15);
+      fy = 0.6 + cup - ringT * 0.32 + Math.sin(u * Math.PI) * 0.22;
+
+      color = ringT < 0.45 ? lerp3(c0, c1, ringT / 0.45) : lerp3(c1, c2, (ringT - 0.45) / 0.55);
+      unfurl = 1 - ringT;
+    } else if (flowerType === 'sunflower') {
+      if (i < headCount * 0.42) {
+        // Fibonacci seed disc
+        const st = i / (headCount * 0.42);
+        const a = i * goldenAngle;
+        const rad = Math.sqrt(st) * 1.15;
+        fx = Math.cos(a) * rad;
+        fz = Math.sin(a) * rad;
+        fy = 1.05 + Math.cos(st * Math.PI * 0.5) * 0.22;
+        color = lerp3(c0, c2, st * 0.65);
+        unfurl = 0.85;
+      } else {
+        // 2-tier ray petals
+        const tier = i % 2;
+        const rayIdx = i % 34;
+        const baseA = (rayIdx / 34) * Math.PI * 2 + tier * 0.09;
+        const u = rand();
+        const v = (rand() - 0.5) * Math.sin(u * Math.PI) * 0.22;
+        const rad = 1.08 + u * (1.65 + tier * 0.2);
+        fx = Math.cos(baseA + v * 0.2) * rad;
+        fz = Math.sin(baseA + v * 0.2) * rad;
+        fy = 1.05 - Math.pow(u, 1.8) * (0.28 + tier * 0.15) + Math.sin(u * Math.PI) * 0.12;
+        color = lerp3(c2, c1, u);
+        unfurl = tier * 0.25 + (1 - u) * 0.4;
+      }
+    } else if (flowerType === 'lotus') {
+      const tiers = 4;
+      const tier = i % tiers; // 0 = inner, 3 = outer
+      const petalsInTier = 8 + tier * 3;
+      const pIdx = Math.floor(i / tiers) % petalsInTier;
+      const baseA = (pIdx / petalsInTier) * Math.PI * 2 + tier * 0.35;
+      const u = rand();
+      const width = Math.sin(u * Math.PI) * (0.34 - tier * 0.03);
+      const v = (rand() - 0.5) * 2 * width;
+      const openFactor = 0.28 + tier * 0.24;
+      const rad = 0.2 + u * (1.1 + tier * 0.45) * openFactor;
+      const height = 0.65 + Math.sin(u * Math.PI * 0.68) * (1.75 - tier * 0.22);
+
+      fx = Math.cos(baseA) * rad - Math.sin(baseA) * v;
+      fz = Math.sin(baseA) * rad + Math.cos(baseA) * v;
+      fy = height;
+      color = tier < 2 ? lerp3(c0, c1, u) : lerp3(c1, c2, u);
+      unfurl = 1 - tier / (tiers - 1);
+    } else {
+      // Sakura: 7 blossom clusters along the curved branch
+      const clusterCount = 7;
+      const clusterIdx = i % clusterCount;
+      const bt = (clusterIdx + 0.5) / clusterCount;
+      const cx = (bt - 0.5) * 5.8 + (clusterIdx % 2 === 0 ? 0.25 : -0.25);
+      const cy = -1.45 + Math.sin(bt * Math.PI * 0.85) * 2.1 + (bt - 0.5) * 0.6 + (clusterIdx % 2 === 0 ? 0.38 : -0.18);
+      const cz = Math.cos(bt * 3.1) * 0.65 + (clusterIdx % 2 === 0 ? 0.28 : -0.24);
+
+      if (rand() < 0.14) {
+        // Deep rose stamens
+        const sa = rand() * Math.PI * 2;
+        const sr = rand() * 0.24;
+        fx = cx + Math.cos(sa) * sr;
+        fy = cy + 0.12 + rand() * 0.14;
+        fz = cz + Math.sin(sa) * sr;
+        color = c0;
+        unfurl = 0.9;
+      } else {
+        // 5-petal notched blossom
+        const petal = i % 5;
+        const pa = (petal / 5) * Math.PI * 2 + clusterIdx * 0.4;
+        const u = rand();
+        const notch = 1 - Math.exp(-Math.pow((rand() - 0.5) * 4, 2)) * 0.22;
+        const r = (0.14 + u * 0.72) * notch;
+        const spread = (rand() - 0.5) * Math.sin(u * Math.PI) * 0.48;
+        fx = cx + Math.cos(pa + spread) * r;
+        fz = cz + Math.sin(pa + spread) * r;
+        fy = cy + Math.sin(u * Math.PI * 0.6) * 0.22;
+        color = lerp3(c1, c2, u);
+        unfurl = clusterIdx / clusterCount;
+      }
+    }
+
+    const theta = rand() * Math.PI * 2;
+    const phi = Math.acos(2 * rand() - 1);
+    const br = 0.25 + rand() * 0.68;
+
+    particles.push({
+      budPos: [
+        br * Math.sin(phi) * Math.cos(theta),
+        0.85 + br * Math.cos(phi) * 1.15,
+        br * Math.sin(phi) * Math.sin(theta),
+      ],
+      flowerPos: [fx, fy, fz],
+      color,
+      role: 1,
+      unfurl,
+      cellIndex: i % 64,
+      size: 0.18 + rand() * 0.12,
+    });
+  }
+
+  return particles;
+}
+
+async function samplePhotoPixels(
+  url: string,
+  targetCount: number
+): Promise<{ positions: Float32Array; colors: Float32Array } | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const maxDim = 140;
+      const scale = Math.min(maxDim / img.width, maxDim / img.height, 1);
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(null);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      const data = ctx.getImageData(0, 0, w, h).data;
+
+      const valid: { x: number; y: number; r: number; g: number; b: number }[] = [];
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const idx = (y * w + x) * 4;
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+          const a = data[idx + 3];
+          if (a < 32 || r + g + b < 24) continue;
+          valid.push({
+            x: ((x / w) - 0.5) * 4.4 * (w / Math.max(w, h)),
+            y: (0.5 - y / h) * 4.4 * (h / Math.max(w, h)) + 0.4,
+            r: r / 255,
+            g: g / 255,
+            b: b / 255,
+          });
+        }
+      }
+
+      if (valid.length === 0) {
+        resolve(null);
+        return;
+      }
+
+      const positions = new Float32Array(targetCount * 3);
+      const colors = new Float32Array(targetCount * 3);
+      for (let i = 0; i < targetCount; i++) {
+        const p = valid[(i * 7) % valid.length];
+        const depth = (p.r * 0.299 + p.g * 0.587 + p.b * 0.114 - 0.5) * 0.45;
+        positions[i * 3] = p.x;
+        positions[i * 3 + 1] = p.y;
+        positions[i * 3 + 2] = depth;
+        colors[i * 3] = p.r;
+        colors[i * 3 + 1] = p.g;
+        colors[i * 3 + 2] = p.b;
+      }
+
+      resolve({ positions, colors });
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+export default function BloomCanvas({
+  flowerType,
+  messageType,
+  animationStyle,
+  photoUrl,
+  recipientName,
+  senderName,
+  customNote,
+  progress,
+  isPlaying,
+  onProgressChange,
+  onPhaseChange,
+  onLog,
+  showOverlays = true,
+  className = '',
+}: BloomCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const progressRef = useRef(progress);
+  const isPlayingRef = useRef(isPlaying);
+  const hasPhotoRef = useRef(Boolean(photoUrl));
+  const [hasPhotoLoaded, setHasPhotoLoaded] = useState(false);
+
+  useEffect(() => {
+    progressRef.current = progress;
+  }, [progress]);
+
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+
+  const currentPhase = useMemo(() => getPhaseFromProgress(progress), [progress]);
+  const preset = MESSAGE_PRESETS[messageType];
+  const featuredPhrases = useMemo(() => preset.phrases.slice(0, 6), [preset]);
+
+  useEffect(() => {
+    onPhaseChange?.(currentPhase);
+  }, [currentPhase, onPhaseChange]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const width = container.clientWidth || window.innerWidth;
+    const height = container.clientHeight || window.innerHeight;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#050507');
+    scene.fog = new THREE.FogExp2('#050507', 0.045);
+
+    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
+    camera.position.set(0, 1.4, 7.6);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 2.4;
+    controls.maxDistance = 14;
+    controls.target.set(0, 0.5, 0);
+
+    let userInteracting = false;
+    const handleStart = () => {
+      userInteracting = true;
+    };
+    const handleEnd = () => {
+      userInteracting = false;
+    };
+    controls.addEventListener('start', handleStart);
+    controls.addEventListener('end', handleEnd);
+
+    // Mouse parallax for photo finale
+    const mouse = new THREE.Vector2(0, 0);
+    const handlePointerMove = (e: PointerEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    };
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+
+    const particles = generateFlowerParticles(flowerType);
+    const atlas = createGlyphAtlas(MESSAGE_PRESETS[messageType].phrases);
+
+    // Shared attribute buffers
+    const budPositions = new Float32Array(PARTICLE_COUNT * 3);
+    const flowerPositions = new Float32Array(PARTICLE_COUNT * 3);
+    const photoPositions = new Float32Array(PARTICLE_COUNT * 3);
+    const baseColors = new Float32Array(PARTICLE_COUNT * 3);
+    const photoColors = new Float32Array(PARTICLE_COUNT * 3);
+    const roles = new Float32Array(PARTICLE_COUNT);
+    const unfurls = new Float32Array(PARTICLE_COUNT);
+    const cells = new Float32Array(PARTICLE_COUNT);
+    const sizes = new Float32Array(PARTICLE_COUNT);
+
+    particles.forEach((p, i) => {
+      budPositions.set(p.budPos, i * 3);
+      flowerPositions.set(p.flowerPos, i * 3);
+      photoPositions.set(p.flowerPos, i * 3);
+      baseColors.set(p.color, i * 3);
+      photoColors.set(p.color, i * 3);
+      roles[i] = p.role;
+      unfurls[i] = p.unfurl;
+      cells[i] = p.cellIndex;
+      sizes[i] = p.size;
+    });
+
+    const uniforms = {
+      uTime: { value: 0 },
+      uProgress: { value: progressRef.current },
+      uHasPhoto: { value: 0 },
+      uAtlas: { value: atlas },
+      uMouse: { value: mouse },
+      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+    };
+
+    let activeObject: THREE.Object3D;
+    let disposeGeometry: THREE.BufferGeometry;
+    let disposeMaterial: THREE.Material;
+
+    if (animationStyle === 'typographic') {
+      const baseQuad = new THREE.PlaneGeometry(1, 1);
+      const instGeom = new THREE.InstancedBufferGeometry();
+      instGeom.index = baseQuad.index;
+      instGeom.attributes.position = baseQuad.attributes.position;
+      instGeom.attributes.uv = baseQuad.attributes.uv;
+      instGeom.instanceCount = PARTICLE_COUNT;
+
+      instGeom.setAttribute('aBudPos', new THREE.InstancedBufferAttribute(budPositions, 3));
+      instGeom.setAttribute('aFlowerPos', new THREE.InstancedBufferAttribute(flowerPositions, 3));
+      const photoPosAttr = new THREE.InstancedBufferAttribute(photoPositions, 3);
+      const photoColAttr = new THREE.InstancedBufferAttribute(photoColors, 3);
+      instGeom.setAttribute('aPhotoPos', photoPosAttr);
+      instGeom.setAttribute('aColor', new THREE.InstancedBufferAttribute(baseColors, 3));
+      instGeom.setAttribute('aPhotoColor', photoColAttr);
+      instGeom.setAttribute('aRole', new THREE.InstancedBufferAttribute(roles, 1));
+      instGeom.setAttribute('aUnfurl', new THREE.InstancedBufferAttribute(unfurls, 1));
+      instGeom.setAttribute('aCell', new THREE.InstancedBufferAttribute(cells, 1));
+      instGeom.setAttribute('aSize', new THREE.InstancedBufferAttribute(sizes, 1));
+
+      const mat = new THREE.ShaderMaterial({
+        uniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          attribute vec3 aBudPos;
+          attribute vec3 aFlowerPos;
+          attribute vec3 aPhotoPos;
+          attribute vec3 aColor;
+          attribute vec3 aPhotoColor;
+          attribute float aRole;
+          attribute float aUnfurl;
+          attribute float aCell;
+          attribute float aSize;
+
+          uniform float uTime;
+          uniform float uProgress;
+          uniform float uHasPhoto;
+          uniform vec2 uMouse;
+
+          varying vec2 vUv;
+          varying vec3 vColor;
+          varying float vAlpha;
+
+          float ease(float t) {
+            return t * t * (3.0 - 2.0 * t);
+          }
+
+          void main() {
+            float budT = smoothstep(0.0, 0.20, uProgress);
+            float stemT = smoothstep(0.20, 0.38, uProgress);
+            float bloomStart = 0.38 + aUnfurl * 0.16;
+            float bloomT = smoothstep(bloomStart, min(0.66, bloomStart + 0.14), uProgress);
+            float finaleT = smoothstep(0.84, 0.96, uProgress) * uHasPhoto;
+
+            vec3 swirl = aBudPos * (1.8 - 0.8 * ease(budT));
+            swirl.x += sin(uTime * 0.9 + aUnfurl * 6.28) * (1.0 - budT) * 1.4;
+            swirl.y += cos(uTime * 0.7 + aCell) * (1.0 - budT) * 1.1;
+
+            float morph = aRole < 0.5 ? ease(stemT) : ease(bloomT);
+            vec3 pos = mix(swirl, aFlowerPos, morph);
+
+            // Subtle breathing breeze
+            pos.x += sin(uTime * 0.8 + pos.y * 1.5) * 0.025 * morph;
+            pos.z += cos(uTime * 0.7 + pos.x * 1.5) * 0.025 * morph;
+
+            // Morph into photo portrait in finale if uploaded
+            vec3 photoTarget = aPhotoPos + vec3(uMouse.x * 0.18, uMouse.y * 0.14, 0.0) * (0.4 + aPhotoPos.z);
+            pos = mix(pos, photoTarget, ease(finaleT));
+
+            vec3 col = mix(aColor, aPhotoColor, ease(finaleT));
+            vColor = col;
+            vAlpha = mix(0.62, 0.92, morph);
+
+            float colIdx = mod(aCell, 8.0);
+            float rowIdx = floor(aCell / 8.0);
+            vUv = vec2((colIdx + uv.x) / 8.0, 1.0 - (rowIdx + 1.0 - uv.y) / 8.0);
+
+            float quadScale = mix(aSize * 2.1, aSize * 0.55, ease(finaleT));
+            vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+            mvPosition.xy += position.xy * quadScale;
+            gl_Position = projectionMatrix * mvPosition;
+          }
+        `,
+        fragmentShader: `
+          uniform sampler2D uAtlas;
+          varying vec2 vUv;
+          varying vec3 vColor;
+          varying float vAlpha;
+
+          void main() {
+            vec4 tex = texture2D(uAtlas, vUv);
+            if (tex.a < 0.05) discard;
+            gl_FragColor = vec4(vColor * tex.rgb, tex.a * vAlpha);
+          }
+        `,
+      });
+
+      const mesh = new THREE.Mesh(instGeom, mat);
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      activeObject = mesh;
+      disposeGeometry = instGeom;
+      disposeMaterial = mat;
+      baseQuad.dispose();
+    } else {
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.BufferAttribute(flowerPositions, 3));
+      geom.setAttribute('aBudPos', new THREE.BufferAttribute(budPositions, 3));
+      geom.setAttribute('aFlowerPos', new THREE.BufferAttribute(flowerPositions, 3));
+      geom.setAttribute('aPhotoPos', new THREE.BufferAttribute(photoPositions, 3));
+      geom.setAttribute('aColor', new THREE.BufferAttribute(baseColors, 3));
+      geom.setAttribute('aPhotoColor', new THREE.BufferAttribute(photoColors, 3));
+      geom.setAttribute('aRole', new THREE.BufferAttribute(roles, 1));
+      geom.setAttribute('aUnfurl', new THREE.BufferAttribute(unfurls, 1));
+      geom.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+
+      const mat = new THREE.ShaderMaterial({
+        uniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          attribute vec3 aBudPos;
+          attribute vec3 aFlowerPos;
+          attribute vec3 aPhotoPos;
+          attribute vec3 aColor;
+          attribute vec3 aPhotoColor;
+          attribute float aRole;
+          attribute float aUnfurl;
+          attribute float aSize;
+
+          uniform float uTime;
+          uniform float uProgress;
+          uniform float uHasPhoto;
+          uniform vec2 uMouse;
+          uniform float uPixelRatio;
+
+          varying vec3 vColor;
+          varying float vGlow;
+
+          float ease(float t) {
+            return t * t * (3.0 - 2.0 * t);
+          }
+
+          void main() {
+            float budT = smoothstep(0.0, 0.20, uProgress);
+            float stemT = smoothstep(0.20, 0.38, uProgress);
+            float bloomStart = 0.38 + aUnfurl * 0.16;
+            float bloomT = smoothstep(bloomStart, min(0.66, bloomStart + 0.14), uProgress);
+            float finaleT = smoothstep(0.84, 0.96, uProgress) * uHasPhoto;
+
+            vec3 swirl = aBudPos * (1.9 - 0.9 * ease(budT));
+            float angle = uTime * 0.45 * (1.0 - budT);
+            swirl.xz = mat2(cos(angle), -sin(angle), sin(angle), cos(angle)) * swirl.xz;
+
+            float morph = aRole < 0.5 ? ease(stemT) : ease(bloomT);
+            vec3 pos = mix(swirl, aFlowerPos, morph);
+
+            pos.x += sin(uTime * 1.1 + pos.y * 2.0) * 0.03 * morph;
+            pos.z += cos(uTime * 0.9 + pos.x * 2.0) * 0.03 * morph;
+
+            vec3 photoTarget = aPhotoPos + vec3(uMouse.x * 0.18, uMouse.y * 0.14, 0.0) * (0.4 + aPhotoPos.z);
+            pos = mix(pos, photoTarget, ease(finaleT));
+
+            float shimmer = 0.85 + 0.15 * sin(uTime * 2.4 + aUnfurl * 12.0);
+            vColor = mix(aColor * shimmer, aPhotoColor, ease(finaleT));
+            vGlow = mix(0.75, 1.0, morph);
+
+            vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+            gl_PointSize = (aSize * 120.0 * uPixelRatio) / max(1.0, -mvPosition.z);
+            gl_Position = projectionMatrix * mvPosition;
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vColor;
+          varying float vGlow;
+
+          void main() {
+            float d = length(gl_PointCoord - vec2(0.5));
+            if (d > 0.5) discard;
+            float alpha = pow(1.0 - d * 2.0, 2.2) * vGlow;
+            gl_FragColor = vec4(vColor, alpha);
+          }
+        `,
+      });
+
+      const points = new THREE.Points(geom, mat);
+      points.frustumCulled = false;
+      scene.add(points);
+      activeObject = points;
+      disposeGeometry = geom;
+      disposeMaterial = mat;
+    }
+
+    // Optional Photo-to-Pixel sampling
+    let cancelled = false;
+    if (photoUrl) {
+      hasPhotoRef.current = true;
+      void samplePhotoPixels(photoUrl, PARTICLE_COUNT).then((res) => {
+        if (cancelled || !res) return;
+        const posAttr = disposeGeometry.getAttribute('aPhotoPos') as THREE.BufferAttribute;
+        const colAttr = disposeGeometry.getAttribute('aPhotoColor') as THREE.BufferAttribute;
+        posAttr.array.set(res.positions);
+        colAttr.array.set(res.colors);
+        posAttr.needsUpdate = true;
+        colAttr.needsUpdate = true;
+        uniforms.uHasPhoto.value = 1;
+        setHasPhotoLoaded(true);
+        onLog?.(`photo-morph: sampled ${PARTICLE_COUNT} pixels (140px max grid)`);
+      });
+    } else {
+      hasPhotoRef.current = false;
+      setHasPhotoLoaded(false);
+    }
+
+    onLog?.(`init: ${flowerType} · ${animationStyle} · ${MESSAGE_PRESETS[messageType].phrases.length} langs`);
+
+    // Resize observer
+    const handleResize = () => {
+      if (!container) return;
+      const w = container.clientWidth || window.innerWidth;
+      const h = container.clientHeight || window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    window.addEventListener('resize', handleResize);
+
+    // Animation loop
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const animate = (now: number) => {
+      rafId = requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      uniforms.uTime.value += dt;
+
+      if (isPlayingRef.current) {
+        let next = progressRef.current + dt / CYCLE_DURATION_SEC;
+        if (next >= 1) {
+          next = 1;
+        }
+        progressRef.current = next;
+        onProgressChange?.(next);
+      }
+
+      const p = progressRef.current;
+      uniforms.uProgress.value = p;
+
+      // Choreography camera orbit when user isn't dragging
+      if (!userInteracting) {
+        const angle = p * Math.PI * 1.45 - 0.35;
+        let radius = 7.2;
+        let camY = 1.6;
+        if (p >= 0.38 && p < 0.66) {
+          // Macro bloom pass & underside sweep
+          radius = 5.6;
+          camY = 0.85 + Math.sin((p - 0.38) * 10) * 0.7;
+        } else if (p >= 0.66 && p < 0.84) {
+          // Read zoom
+          radius = 4.6;
+          camY = 1.4;
+        } else if (p >= 0.84) {
+          // Finale hero / photo portrait
+          radius = hasPhotoRef.current ? 5.8 : 6.8;
+          camY = hasPhotoRef.current ? 0.55 : 1.1;
+        }
+
+        const targetX = hasPhotoRef.current && p >= 0.84 ? 0 : Math.sin(angle) * radius;
+        const targetZ = hasPhotoRef.current && p >= 0.84 ? radius : Math.cos(angle) * radius;
+        camera.position.x += (targetX - camera.position.x) * 0.03;
+        camera.position.y += (camY - camera.position.y) * 0.03;
+        camera.position.z += (targetZ - camera.position.z) * 0.03;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    };
+
+    rafId = requestAnimationFrame(animate);
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('pointermove', handlePointerMove);
+      controls.removeEventListener('start', handleStart);
+      controls.removeEventListener('end', handleEnd);
+      controls.dispose();
+      scene.remove(activeObject);
+      disposeGeometry.dispose();
+      disposeMaterial.dispose();
+      atlas.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
+    };
+  }, [flowerType, messageType, animationStyle, photoUrl, onLog, onProgressChange]);
+
+  return (
+    <div className={`relative w-full h-full overflow-hidden bg-[#050507] ${className}`}>
+      <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+      {/* Read Phase: Spotlight glass card showing featured languages */}
+      {showOverlays && currentPhase === 'read' && (
+        <div className="pointer-events-none absolute inset-x-4 bottom-24 sm:bottom-28 flex justify-center z-10 animate-fade-in">
+          <div className="max-w-xl w-full rounded-2xl border border-white/10 bg-[#0c0c10]/75 backdrop-blur-md px-5 py-4 shadow-2xl">
+            <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-[0.2em] text-white/50 mb-3">
+              <span>Multilingual Spotlight</span>
+              <span>{preset.phrases.length} Languages</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {featuredPhrases.map((item) => (
+                <div
+                  key={item.lang}
+                  className="rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2"
+                >
+                  <p className="text-sm font-medium text-white truncate">{item.text}</p>
+                  <p className="text-[11px] font-mono text-white/45 mt-0.5">
+                    {item.lang} · {item.english}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Finale Phase: Poetic serif quote & custom note */}
+      {showOverlays && currentPhase === 'finale' && (!hasPhotoLoaded || customNote || recipientName) && (
+        <div className="pointer-events-none absolute inset-x-4 bottom-16 sm:bottom-20 flex justify-center z-10">
+          <div className="max-w-xl w-full text-center rounded-2xl border border-white/10 bg-[#0c0c10]/70 backdrop-blur-md px-6 py-5 shadow-2xl">
+            {(recipientName || senderName) && (
+              <p className="text-xs font-mono uppercase tracking-[0.22em] text-white/55 mb-2">
+                {recipientName ? `For ${recipientName}` : ''}
+                {recipientName && senderName ? ' · ' : ''}
+                {senderName ? `From ${senderName}` : ''}
+              </p>
+            )}
+            <p
+              className="text-lg sm:text-2xl text-white/95 italic leading-relaxed"
+              style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
+            >
+              “{preset.finaleQuote}”
+            </p>
+            {customNote && (
+              <p className="mt-3 text-sm text-white/75 leading-relaxed max-w-md mx-auto">
+                {customNote}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
