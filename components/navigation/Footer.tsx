@@ -28,7 +28,9 @@ export function Footer() {
     pathname?.startsWith('/client') ||
     pathname?.startsWith('/admin') ||
     pathname?.startsWith('/dashboard') ||
-    pathname?.startsWith('/portal');
+    pathname?.startsWith('/portal') ||
+    pathname?.startsWith('/bloom') ||
+    pathname?.startsWith('/s');
 
   if (isInternalPortal) {
     return null;

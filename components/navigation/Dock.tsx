@@ -23,7 +23,9 @@ export function Dock() {
     pathname?.startsWith('/client') ||
     pathname?.startsWith('/admin') ||
     pathname?.startsWith('/dashboard') ||
-    pathname?.startsWith('/portal');
+    pathname?.startsWith('/portal') ||
+    pathname?.startsWith('/bloom') ||
+    pathname?.startsWith('/s');
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

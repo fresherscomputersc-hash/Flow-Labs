@@ -1,0 +1,269 @@
+export type FlowerType = 'rose' | 'sunflower' | 'lotus' | 'sakura';
+export type MessageType = 'love' | 'sorry' | 'miss_you' | 'thank_you';
+export type AnimationStyle = 'typographic' | 'constellation';
+export type AudioPreset = 'velvet_pad' | 'celestial_chime' | 'sakura_drone';
+export type BloomPhase = 'bud' | 'stem' | 'bloom' | 'read' | 'finale';
+
+export interface BloomShareRecord {
+  id: string;
+  slug: string;
+  flower_type: FlowerType;
+  message_type: MessageType;
+  animation_style: AnimationStyle;
+  recipient_name: string | null;
+  sender_name: string | null;
+  custom_note: string | null;
+  photo_url: string | null;
+  audio_url: string | null;
+  audio_preset: AudioPreset | null;
+  created_at: string;
+}
+
+export interface FlowerMeta {
+  id: FlowerType;
+  name: string;
+  subtitle: string;
+  accent: string;
+  palette: [string, string, string];
+  stemColor: string;
+}
+
+export const FLOWERS: Record<FlowerType, FlowerMeta> = {
+  rose: {
+    id: 'rose',
+    name: 'Rose',
+    subtitle: 'Golden-angle phyllotaxis',
+    accent: '#f43f5e',
+    palette: ['#be123c', '#f43f5e', '#fda4af'],
+    stemColor: '#4ade80',
+  },
+  sunflower: {
+    id: 'sunflower',
+    name: 'Sunflower',
+    subtitle: 'Fibonacci seed spiral',
+    accent: '#facc15',
+    palette: ['#78350f', '#facc15', '#fb923c'],
+    stemColor: '#4ade80',
+  },
+  lotus: {
+    id: 'lotus',
+    name: 'Lotus',
+    subtitle: 'Concentric pearl tiers',
+    accent: '#ec4899',
+    palette: ['#db2777', '#fbcfe8', '#fff1f2'],
+    stemColor: '#34d399',
+  },
+  sakura: {
+    id: 'sakura',
+    name: 'Sakura',
+    subtitle: 'Five-petal branch cluster',
+    accent: '#f9a8d4',
+    palette: ['#e11d48', '#f9a8d4', '#fdf2f8'],
+    stemColor: '#854d0e',
+  },
+};
+
+export interface PhraseEntry {
+  text: string;
+  lang: string;
+  english: string;
+}
+
+export interface MessagePresetMeta {
+  id: MessageType;
+  label: string;
+  shortLabel: string;
+  finaleQuote: string;
+  phrases: PhraseEntry[];
+}
+
+export const MESSAGE_PRESETS: Record<MessageType, MessagePresetMeta> = {
+  love: {
+    id: 'love',
+    label: 'I love you',
+    shortLabel: 'Love',
+    finaleQuote: 'Love has no language, yet every language knows how to express it.',
+    phrases: [
+      { text: 'I love you', lang: 'English', english: 'I love you' },
+      { text: 'मैं तुमसे प्यार करता हूँ', lang: 'Hindi', english: 'I love you' },
+      { text: 'ମୁଁ ତୁମକୁ ଭଲ ପାଏ', lang: 'Odia', english: 'I love you' },
+      { text: 'நான் உன்னை காதலிக்கிறேன்', lang: 'Tamil', english: 'I love you' },
+      { text: 'আমি তোমায় ভালোবাসি', lang: 'Bengali', english: 'I love you' },
+      { text: 'నేను నిన్ను ప్రేమిస్తున్నాను', lang: 'Telugu', english: 'I love you' },
+      { text: '사랑해', lang: 'Korean', english: 'I love you' },
+      { text: '愛してる', lang: 'Japanese', english: 'I love you' },
+      { text: 'أحبك', lang: 'Arabic', english: 'I love you' },
+      { text: 'Je t’aime', lang: 'French', english: 'I love you' },
+      { text: 'Te amo', lang: 'Spanish', english: 'I love you' },
+      { text: 'Ich liebe dich', lang: 'German', english: 'I love you' },
+      { text: 'Я тебя люблю', lang: 'Russian', english: 'I love you' },
+      { text: 'میں تم سے پیار کرتا ہوں', lang: 'Urdu', english: 'I love you' },
+      { text: 'Ti amo', lang: 'Italian', english: 'I love you' },
+      { text: 'Eu te amo', lang: 'Portuguese', english: 'I love you' },
+      { text: '我爱你', lang: 'Mandarin', english: 'I love you' },
+      { text: 'ฉันรักคุณ', lang: 'Thai', english: 'I love you' },
+      { text: 'Anh yêu em', lang: 'Vietnamese', english: 'I love you' },
+      { text: 'Seni seviyorum', lang: 'Turkish', english: 'I love you' },
+      { text: 'Σ’ αγαπώ', lang: 'Greek', english: 'I love you' },
+      { text: 'Ik hou van jou', lang: 'Dutch', english: 'I love you' },
+      { text: 'Jag älskar dig', lang: 'Swedish', english: 'I love you' },
+      { text: 'Kocham cię', lang: 'Polish', english: 'I love you' },
+      { text: 'मी तुझ्यावर प्रेम करतो', lang: 'Marathi', english: 'I love you' },
+      { text: 'હું તને પ્રેમ કરું છું', lang: 'Gujarati', english: 'I love you' },
+      { text: 'ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ', lang: 'Kannada', english: 'I love you' },
+      { text: 'ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു', lang: 'Malayalam', english: 'I love you' },
+      { text: 'ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ', lang: 'Punjabi', english: 'I love you' },
+      { text: 'Aku cinta kamu', lang: 'Indonesian', english: 'I love you' },
+      { text: 'Mahal kita', lang: 'Tagalog', english: 'I love you' },
+      { text: 'Nakupenda', lang: 'Swahili', english: 'I love you' },
+    ],
+  },
+  sorry: {
+    id: 'sorry',
+    label: "I'm sorry",
+    shortLabel: 'Sorry',
+    finaleQuote: 'Even in silence, every petal carries what words struggle to say.',
+    phrases: [
+      { text: "I'm sorry", lang: 'English', english: "I'm sorry" },
+      { text: 'मुझे माफ़ कर दो', lang: 'Hindi', english: 'Forgive me' },
+      { text: 'ମୋତେ କ୍ଷମା କର', lang: 'Odia', english: 'Forgive me' },
+      { text: 'என்னை மன்னித்துவிடு', lang: 'Tamil', english: 'Forgive me' },
+      { text: 'আমাকে ক্ষমা করো', lang: 'Bengali', english: 'Forgive me' },
+      { text: 'నన్ను క్షమించు', lang: 'Telugu', english: 'Forgive me' },
+      { text: '미안해', lang: 'Korean', english: "I'm sorry" },
+      { text: 'ごめんなさい', lang: 'Japanese', english: "I'm sorry" },
+      { text: 'أنا آسف', lang: 'Arabic', english: "I'm sorry" },
+      { text: 'Je suis désolé', lang: 'French', english: "I'm sorry" },
+      { text: 'Lo siento', lang: 'Spanish', english: "I'm sorry" },
+      { text: 'Es tut mir leid', lang: 'German', english: "I'm sorry" },
+      { text: 'Прости меня', lang: 'Russian', english: 'Forgive me' },
+      { text: 'مجھے معاف کر دو', lang: 'Urdu', english: 'Forgive me' },
+      { text: 'Mi dispiace', lang: 'Italian', english: "I'm sorry" },
+      { text: 'Me desculpe', lang: 'Portuguese', english: 'Forgive me' },
+      { text: '对不起', lang: 'Mandarin', english: "I'm sorry" },
+      { text: 'ขอโทษนะ', lang: 'Thai', english: "I'm sorry" },
+      { text: 'Xin lỗi', lang: 'Vietnamese', english: "I'm sorry" },
+      { text: 'Özür dilerim', lang: 'Turkish', english: "I'm sorry" },
+      { text: 'Συγγνώμη', lang: 'Greek', english: "I'm sorry" },
+      { text: 'Het spijt me', lang: 'Dutch', english: "I'm sorry" },
+      { text: 'Förlåt mig', lang: 'Swedish', english: 'Forgive me' },
+      { text: 'Przepraszam', lang: 'Polish', english: "I'm sorry" },
+      { text: 'मला माफ कर', lang: 'Marathi', english: 'Forgive me' },
+      { text: 'મને માફ કરજે', lang: 'Gujarati', english: 'Forgive me' },
+      { text: 'ನನ್ನನ್ನು ಕ್ಷಮಿಸು', lang: 'Kannada', english: 'Forgive me' },
+      { text: 'എന്നോട് ക്ഷമിക്കൂ', lang: 'Malayalam', english: 'Forgive me' },
+      { text: 'ਮੈਨੂੰ ਮਾਫ਼ ਕਰ ਦਿਓ', lang: 'Punjabi', english: 'Forgive me' },
+      { text: 'Maafkan aku', lang: 'Indonesian', english: 'Forgive me' },
+      { text: 'Patawarin mo ako', lang: 'Tagalog', english: 'Forgive me' },
+      { text: 'Nisamehe', lang: 'Swahili', english: 'Forgive me' },
+    ],
+  },
+  miss_you: {
+    id: 'miss_you',
+    label: 'I miss you',
+    shortLabel: 'Miss You',
+    finaleQuote: 'Distance only measures space; every thought still finds its way back to you.',
+    phrases: [
+      { text: 'I miss you', lang: 'English', english: 'I miss you' },
+      { text: 'मुझे तुम्हारी याद आती है', lang: 'Hindi', english: 'I miss you' },
+      { text: 'ମୁଁ ତୁମକୁ ବହୁତ ମନେ ପକାଉଛି', lang: 'Odia', english: 'I miss you' },
+      { text: 'நான் உன்னை மிகவும் நினைக்கிறேன்', lang: 'Tamil', english: 'I miss you' },
+      { text: 'তোমাকে খুব মনে পড়ে', lang: 'Bengali', english: 'I miss you' },
+      { text: 'నేను నిన్ను చాలా మిస్ అవుతున్నాను', lang: 'Telugu', english: 'I miss you' },
+      { text: '보고 싶어', lang: 'Korean', english: 'I miss you' },
+      { text: '会いたい', lang: 'Japanese', english: 'I miss you' },
+      { text: 'أشتاق إليك', lang: 'Arabic', english: 'I miss you' },
+      { text: 'Tu me manques', lang: 'French', english: 'I miss you' },
+      { text: 'Te extraño', lang: 'Spanish', english: 'I miss you' },
+      { text: 'Ich vermisse dich', lang: 'German', english: 'I miss you' },
+      { text: 'Я скучаю по тебе', lang: 'Russian', english: 'I miss you' },
+      { text: 'مجھے تمہاری یاد آتی ہے', lang: 'Urdu', english: 'I miss you' },
+      { text: 'Mi manchi', lang: 'Italian', english: 'I miss you' },
+      { text: 'Sinto sua falta', lang: 'Portuguese', english: 'I miss you' },
+      { text: '我想你', lang: 'Mandarin', english: 'I miss you' },
+      { text: 'คิดถึงนะ', lang: 'Thai', english: 'I miss you' },
+      { text: 'Nhớ bạn', lang: 'Vietnamese', english: 'I miss you' },
+      { text: 'Seni özledim', lang: 'Turkish', english: 'I miss you' },
+      { text: 'Μου λείπεις', lang: 'Greek', english: 'I miss you' },
+      { text: 'Ik mis je', lang: 'Dutch', english: 'I miss you' },
+      { text: 'Jag saknar dig', lang: 'Swedish', english: 'I miss you' },
+      { text: 'Tęsknię za tobą', lang: 'Polish', english: 'I miss you' },
+      { text: 'मला तुझी आठवण येते', lang: 'Marathi', english: 'I miss you' },
+      { text: 'મને તારી યાદ આવે છે', lang: 'Gujarati', english: 'I miss you' },
+      { text: 'ನನಗೆ ನಿನ್ನ ನೆನಪಾಗುತ್ತಿದೆ', lang: 'Kannada', english: 'I miss you' },
+      { text: 'എനിക്ക് നിന്നെ മിസ്സ് ചെയ്യുന്നു', lang: 'Malayalam', english: 'I miss you' },
+      { text: 'ਮੈਨੂੰ ਤੇਰੀ ਯਾਦ ਆਉਂਦੀ ਹੈ', lang: 'Punjabi', english: 'I miss you' },
+      { text: 'Aku merindukanmu', lang: 'Indonesian', english: 'I miss you' },
+      { text: 'Miss na kita', lang: 'Tagalog', english: 'I miss you' },
+      { text: 'Nimekukumbuka', lang: 'Swahili', english: 'I miss you' },
+    ],
+  },
+  thank_you: {
+    id: 'thank_you',
+    label: 'Thank you',
+    shortLabel: 'Thank You',
+    finaleQuote: 'Gratitude is the quietest bloom, yet it stays the longest.',
+    phrases: [
+      { text: 'Thank you', lang: 'English', english: 'Thank you' },
+      { text: 'धन्यवाद', lang: 'Hindi', english: 'Thank you' },
+      { text: 'ଧନ୍ୟବାଦ', lang: 'Odia', english: 'Thank you' },
+      { text: 'நன்றி', lang: 'Tamil', english: 'Thank you' },
+      { text: 'ধন্যবাদ', lang: 'Bengali', english: 'Thank you' },
+      { text: 'ధన్యవాదాలు', lang: 'Telugu', english: 'Thank you' },
+      { text: '고마워요', lang: 'Korean', english: 'Thank you' },
+      { text: 'ありがとう', lang: 'Japanese', english: 'Thank you' },
+      { text: 'شكراً لك', lang: 'Arabic', english: 'Thank you' },
+      { text: 'Merci', lang: 'French', english: 'Thank you' },
+      { text: 'Gracias', lang: 'Spanish', english: 'Thank you' },
+      { text: 'Danke schön', lang: 'German', english: 'Thank you' },
+      { text: 'Спасибо', lang: 'Russian', english: 'Thank you' },
+      { text: 'شکریہ', lang: 'Urdu', english: 'Thank you' },
+      { text: 'Grazie', lang: 'Italian', english: 'Thank you' },
+      { text: 'Obrigado', lang: 'Portuguese', english: 'Thank you' },
+      { text: '谢谢你', lang: 'Mandarin', english: 'Thank you' },
+      { text: 'ขอบคุณ', lang: 'Thai', english: 'Thank you' },
+      { text: 'Cảm ơn bạn', lang: 'Vietnamese', english: 'Thank you' },
+      { text: 'Teşekkür ederim', lang: 'Turkish', english: 'Thank you' },
+      { text: 'Ευχαριστώ', lang: 'Greek', english: 'Thank you' },
+      { text: 'Dank je wel', lang: 'Dutch', english: 'Thank you' },
+      { text: 'Tack så mycket', lang: 'Swedish', english: 'Thank you' },
+      { text: 'Dziękuję', lang: 'Polish', english: 'Thank you' },
+      { text: 'आभारी आहे', lang: 'Marathi', english: 'Thank you' },
+      { text: 'આભાર', lang: 'Gujarati', english: 'Thank you' },
+      { text: 'ಧನ್ಯವಾದಗಳು', lang: 'Kannada', english: 'Thank you' },
+      { text: 'നന്ദി', lang: 'Malayalam', english: 'Thank you' },
+      { text: 'ਧੰਨਵਾਦ', lang: 'Punjabi', english: 'Thank you' },
+      { text: 'Terima kasih', lang: 'Indonesian', english: 'Thank you' },
+      { text: 'Salamat', lang: 'Tagalog', english: 'Thank you' },
+      { text: 'Asante', lang: 'Swahili', english: 'Thank you' },
+    ],
+  },
+};
+
+export interface AudioPresetMeta {
+  id: AudioPreset;
+  name: string;
+  description: string;
+}
+
+export const AUDIO_PRESETS: AudioPresetMeta[] = [
+  { id: 'velvet_pad', name: 'Velvet Pad', description: 'Warm suspended fifths & sub-bass shimmer' },
+  { id: 'celestial_chime', name: 'Celestial Chime', description: 'Pentatonic crystalline bells & airy reverb' },
+  { id: 'sakura_drone', name: 'Sakura Drift', description: 'Soft Japanese fifths & slow harmonic tide' },
+];
+
+export const BLOOM_PHASES: { id: BloomPhase; label: string; start: number; end: number }[] = [
+  { id: 'bud', label: 'bud', start: 0, end: 0.2 },
+  { id: 'stem', label: 'stem', start: 0.2, end: 0.38 },
+  { id: 'bloom', label: 'bloom', start: 0.38, end: 0.66 },
+  { id: 'read', label: 'read', start: 0.66, end: 0.84 },
+  { id: 'finale', label: 'finale', start: 0.84, end: 1 },
+];
+
+export function getPhaseFromProgress(progress: number): BloomPhase {
+  if (progress < 0.2) return 'bud';
+  if (progress < 0.38) return 'stem';
+  if (progress < 0.66) return 'bloom';
+  if (progress < 0.84) return 'read';
+  return 'finale';
+}
