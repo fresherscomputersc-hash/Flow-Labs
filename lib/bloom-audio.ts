@@ -3,43 +3,62 @@ import type { AudioPreset } from './bloom-data';
 export class BloomAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private freqData: Uint8Array<ArrayBuffer> | null = null;
   private nodes: AudioNode[] = [];
   private timers: number[] = [];
   private isMuted = false;
   private customAudio: HTMLAudioElement | null = null;
+  private voiceAudio: HTMLAudioElement | null = null;
   private activePreset: AudioPreset | null = null;
+  private energySmooth = 0;
 
-  public startPreset(preset: AudioPreset) {
-    this.stop();
-    this.activePreset = preset;
-
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
+  private ensureContext(): AudioContext | null {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
 
     const ctx = new AudioCtx();
     if (ctx.state === 'suspended') {
       void ctx.resume();
     }
-    this.ctx = ctx;
 
     const master = ctx.createGain();
     master.gain.setValueAtTime(0.0001, ctx.currentTime);
-    master.gain.exponentialRampToValueAtTime(this.isMuted ? 0.0001 : 0.22, ctx.currentTime + 2.4);
-    master.connect(ctx.destination);
-    this.masterGain = master;
+    master.gain.exponentialRampToValueAtTime(this.isMuted ? 0.0001 : 0.22, ctx.currentTime + 2.2);
 
-    // Gentle low-pass filter for warm ambient texture
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 128;
+    analyser.smoothingTimeConstant = 0.85;
+    master.connect(analyser);
+    analyser.connect(ctx.destination);
+
+    this.ctx = ctx;
+    this.masterGain = master;
+    this.analyser = analyser;
+    this.freqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+    return ctx;
+  }
+
+  public startPreset(preset: AudioPreset) {
+    this.stop();
+    this.activePreset = preset;
+
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = preset === 'celestial_chime' ? 2400 : 980;
     filter.Q.value = 0.7;
-    filter.connect(master);
+    filter.connect(this.masterGain);
     this.nodes.push(filter);
 
     const chordMap: Record<AudioPreset, number[]> = {
-      velvet_pad: [130.81, 196.0, 246.94, 293.66, 392.0], // C3, G3, B3, D4, G4 (Cmaj9)
-      celestial_chime: [220.0, 261.63, 329.63, 392.0, 523.25], // Am7
-      sakura_drone: [146.83, 220.0, 293.66, 329.63, 440.0], // Dsus2
+      velvet_pad: [130.81, 196.0, 246.94, 293.66, 392.0],
+      celestial_chime: [220.0, 261.63, 329.63, 392.0, 523.25],
+      sakura_drone: [146.83, 220.0, 293.66, 329.63, 440.0],
     };
 
     const freqs = chordMap[preset];
@@ -51,7 +70,6 @@ export class BloomAudioEngine {
       osc.frequency.value = freq;
       osc.detune.value = (idx - 2) * 4.5;
 
-      // Subtle slow LFO breathing on each voice
       const lfo = ctx.createOscillator();
       const lfoGain = ctx.createGain();
       lfo.frequency.value = 0.09 + idx * 0.035;
@@ -68,7 +86,6 @@ export class BloomAudioEngine {
       this.nodes.push(osc, lfo, oscGain, lfoGain);
     });
 
-    // Periodic bell / shimmer overtones
     const bellNotes =
       preset === 'celestial_chime'
         ? [523.25, 659.25, 783.99, 1046.5, 880.0]
@@ -104,10 +121,74 @@ export class BloomAudioEngine {
     audio.loop = true;
     audio.crossOrigin = 'anonymous';
     audio.volume = this.isMuted ? 0 : 0.7;
+
+    try {
+      const ctx = this.ensureContext();
+      if (ctx && this.masterGain) {
+        const source = ctx.createMediaElementSource(audio);
+        source.connect(this.masterGain);
+        this.masterGain.gain.setValueAtTime(this.isMuted ? 0.0001 : 0.85, ctx.currentTime);
+        this.nodes.push(source);
+      }
+    } catch {
+      // Fallback to plain HTMLAudioElement if CORS blocks MediaElementSource
+    }
+
     void audio.play().catch(() => {
       // Autoplay blocked until user gesture
     });
     this.customAudio = audio;
+  }
+
+  public getEnergy(): number {
+    if (this.isMuted || !this.analyser || !this.freqData) {
+      this.energySmooth *= 0.9;
+      return this.energySmooth;
+    }
+    this.analyser.getByteFrequencyData(this.freqData);
+    // Focus on warm low/mid bins for organic petal pulse
+    const bins = Math.min(20, this.freqData.length);
+    let sum = 0;
+    for (let i = 0; i < bins; i++) {
+      sum += this.freqData[i];
+    }
+    const raw = sum / (bins * 255);
+    const boosted = Math.min(1, raw * 2.1);
+    this.energySmooth += (boosted - this.energySmooth) * 0.14;
+    return this.energySmooth;
+  }
+
+  public playVoiceNote(url: string) {
+    if (this.voiceAudio) {
+      this.voiceAudio.pause();
+      this.voiceAudio = null;
+    }
+
+    const duck = (active: boolean) => {
+      if (this.isMuted) return;
+      if (this.ctx && this.masterGain) {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setTargetAtTime(active ? 0.06 : 0.22, now, 0.3);
+      }
+      if (this.customAudio) {
+        this.customAudio.volume = active ? 0.2 : 0.7;
+      }
+    };
+
+    const audio = new Audio(url);
+    audio.crossOrigin = 'anonymous';
+    audio.volume = this.isMuted ? 0 : 0.95;
+    audio.onplay = () => duck(true);
+    audio.onended = () => {
+      duck(false);
+      this.voiceAudio = null;
+    };
+    audio.onerror = () => duck(false);
+    this.voiceAudio = audio;
+    void audio.play().catch(() => {
+      duck(false);
+    });
   }
 
   public setMuted(muted: boolean) {
@@ -117,6 +198,9 @@ export class BloomAudioEngine {
       if (!muted && this.customAudio.paused) {
         void this.customAudio.play().catch(() => {});
       }
+    }
+    if (this.voiceAudio) {
+      this.voiceAudio.volume = muted ? 0 : 0.95;
     }
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
@@ -132,10 +216,16 @@ export class BloomAudioEngine {
   public stop() {
     this.timers.forEach((id) => window.clearInterval(id));
     this.timers = [];
+    this.energySmooth = 0;
     if (this.customAudio) {
       this.customAudio.pause();
       this.customAudio.src = '';
       this.customAudio = null;
+    }
+    if (this.voiceAudio) {
+      this.voiceAudio.pause();
+      this.voiceAudio.src = '';
+      this.voiceAudio = null;
     }
     if (this.ctx) {
       try {
@@ -145,6 +235,8 @@ export class BloomAudioEngine {
       }
       this.ctx = null;
       this.masterGain = null;
+      this.analyser = null;
+      this.freqData = null;
       this.nodes = [];
     }
   }

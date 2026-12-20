@@ -3,6 +3,80 @@ export type MessageType = 'love' | 'sorry' | 'miss_you' | 'thank_you';
 export type AnimationStyle = 'typographic' | 'constellation';
 export type AudioPreset = 'velvet_pad' | 'celestial_chime' | 'sakura_drone';
 export type BloomPhase = 'bud' | 'stem' | 'bloom' | 'read' | 'finale';
+export type BloomTheme = 'default' | 'midnight_velvet' | 'gold_leaf' | 'aurora' | 'obsidian_ink';
+
+export interface BloomThemeMeta {
+  id: BloomTheme;
+  name: string;
+  swatch: string;
+  accentHex: string;
+  bgHex: string;
+  tint?: [string, string, string];
+  stemTint?: string;
+}
+
+export const BLOOM_THEMES: Record<BloomTheme, BloomThemeMeta> = {
+  default: {
+    id: 'default',
+    name: 'Botanical',
+    swatch: 'linear-gradient(135deg, #f43f5e, #4ade80)',
+    accentHex: '#f43f5e',
+    bgHex: '#050507',
+  },
+  midnight_velvet: {
+    id: 'midnight_velvet',
+    name: 'Velvet',
+    swatch: 'linear-gradient(135deg, #7e22ce, #f43f5e)',
+    accentHex: '#c084fc',
+    bgHex: '#07040b',
+    tint: ['#581c87', '#a855f7', '#f5d0fe'],
+    stemTint: '#6366f1',
+  },
+  gold_leaf: {
+    id: 'gold_leaf',
+    name: 'Gold Leaf',
+    swatch: 'linear-gradient(135deg, #b45309, #fde68a)',
+    accentHex: '#f59e0b',
+    bgHex: '#080604',
+    tint: ['#92400e', '#f59e0b', '#fef3c7'],
+    stemTint: '#ca8a04',
+  },
+  aurora: {
+    id: 'aurora',
+    name: 'Aurora',
+    swatch: 'linear-gradient(135deg, #06b6d4, #ec4899)',
+    accentHex: '#22d3ee',
+    bgHex: '#03070a',
+    tint: ['#0891b2', '#2dd4bf', '#f472b6'],
+    stemTint: '#10b981',
+  },
+  obsidian_ink: {
+    id: 'obsidian_ink',
+    name: 'Obsidian',
+    swatch: 'linear-gradient(135deg, #52525b, #f4f4f5)',
+    accentHex: '#e4e4e7',
+    bgHex: '#040405',
+    tint: ['#3f3f46', '#a1a1aa', '#fafafa'],
+    stemTint: '#71717a',
+  },
+};
+
+export const LANG_TO_BCP47: Record<string, string> = {
+  English: 'en-US',
+  Hindi: 'hi-IN',
+  Odia: 'or-IN',
+  Tamil: 'ta-IN',
+  Bengali: 'bn-IN',
+  Telugu: 'te-IN',
+  Korean: 'ko-KR',
+  Japanese: 'ja-JP',
+  Arabic: 'ar-SA',
+  French: 'fr-FR',
+  Spanish: 'es-ES',
+  German: 'de-DE',
+  Russian: 'ru-RU',
+  Urdu: 'ur-PK',
+};
 
 export interface BloomShareRecord {
   id: string;
@@ -10,14 +84,34 @@ export interface BloomShareRecord {
   flower_type: FlowerType;
   message_type: MessageType;
   animation_style: AnimationStyle;
+  theme?: BloomTheme | null;
   recipient_name: string | null;
   sender_name: string | null;
   custom_note: string | null;
   photo_url: string | null;
+  photo_url_2?: string | null;
   audio_url: string | null;
   audio_preset: AudioPreset | null;
+  voice_note_url?: string | null;
+  reveal_at?: string | null;
+  burn_after_read?: boolean;
+  burned_at?: string | null;
+  pin_hash?: string | null;
+  pin_hint?: string | null;
+  view_token?: string | null;
+  opened_at?: string | null;
+  garden_id?: string | null;
+  expires_at: string;
   created_at: string;
 }
+
+export type ExpiryOption = '24h' | '7d' | '30d';
+
+export const EXPIRY_OPTIONS: { id: ExpiryOption; label: string; hours: number }[] = [
+  { id: '24h', label: '24 Hours', hours: 24 },
+  { id: '7d', label: '7 Days', hours: 24 * 7 },
+  { id: '30d', label: '30 Days', hours: 24 * 30 },
+];
 
 export interface FlowerMeta {
   id: FlowerType;

@@ -25,7 +25,8 @@ export function Dock() {
     pathname?.startsWith('/dashboard') ||
     pathname?.startsWith('/portal') ||
     pathname?.startsWith('/bloom') ||
-    pathname?.startsWith('/s');
+    pathname?.startsWith('/s') ||
+    pathname?.startsWith('/g');
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
