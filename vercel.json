@@ -63,6 +63,10 @@
       "destination": "/s"
     },
     {
+      "source": "/g/:slug",
+      "destination": "/g"
+    },
+    {
       "source": "/api/platform/:path*",
       "destination": "/api/platform"
     },
@@ -135,6 +139,12 @@
       "source": "/blog/ai-automation-for-bhubaneswar-businesses/:path*",
       "destination": "/blog/ai-automation-for-small-businesses",
       "permanent": true
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/bloom-cleanup",
+      "schedule": "0 3 * * *"
     }
   ]
 }

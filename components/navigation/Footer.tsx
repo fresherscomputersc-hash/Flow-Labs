@@ -30,7 +30,8 @@ export function Footer() {
     pathname?.startsWith('/dashboard') ||
     pathname?.startsWith('/portal') ||
     pathname?.startsWith('/bloom') ||
-    pathname?.startsWith('/s');
+    pathname?.startsWith('/s') ||
+    pathname?.startsWith('/g');
 
   if (isInternalPortal) {
     return null;
