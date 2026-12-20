@@ -67,6 +67,30 @@
       "destination": "/g"
     },
     {
+      "source": "/api/bloom-create",
+      "destination": "/api/bloom?action=create"
+    },
+    {
+      "source": "/api/bloom-unlock",
+      "destination": "/api/bloom?action=unlock"
+    },
+    {
+      "source": "/api/bloom-burn",
+      "destination": "/api/bloom?action=burn"
+    },
+    {
+      "source": "/api/bloom-react",
+      "destination": "/api/bloom?action=react"
+    },
+    {
+      "source": "/api/bloom-status",
+      "destination": "/api/bloom?action=status"
+    },
+    {
+      "source": "/api/bloom-cleanup",
+      "destination": "/api/bloom?action=cleanup"
+    },
+    {
       "source": "/api/platform/:path*",
       "destination": "/api/platform"
     },
@@ -143,7 +167,7 @@
   ],
   "crons": [
     {
-      "path": "/api/bloom-cleanup",
+      "path": "/api/bloom?action=cleanup",
       "schedule": "0 3 * * *"
     }
   ]
