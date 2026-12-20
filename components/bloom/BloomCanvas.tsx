@@ -521,21 +521,27 @@ export default function BloomCanvas({
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
+    const isMobile = width < 768;
+    const activeParticleCount = isMobile ? 2400 : PARTICLE_COUNT;
+    const activeFireflyCount = isMobile ? 90 : FIREFLY_COUNT;
+    const activePixelRatio = Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(themeMeta.bgHex);
     scene.fog = new THREE.FogExp2(themeMeta.bgHex, 0.042);
 
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
-    camera.position.set(0, 1.4, 7.6);
+    const portraitBoost = width / height < 0.85 ? 2.2 : 0;
+    camera.position.set(0, 1.4, 7.6 + portraitBoost);
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !isMobile,
       powerPreference: 'high-performance',
       preserveDrawingBuffer: true,
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(activePixelRatio);
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -598,20 +604,21 @@ export default function BloomCanvas({
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     renderer.domElement.addEventListener('pointerleave', handlePointerLeave);
 
-    const particles = generateFlowerParticles(flowerType, theme);
+    const allParticles = generateFlowerParticles(flowerType, theme);
+    const particles = allParticles.slice(0, activeParticleCount);
     const atlas = createGlyphAtlas(MESSAGE_PRESETS[messageType].phrases);
 
-    const budPositions = new Float32Array(PARTICLE_COUNT * 3);
-    const flowerPositions = new Float32Array(PARTICLE_COUNT * 3);
-    const photoPositions = new Float32Array(PARTICLE_COUNT * 3);
-    const photoPositions2 = new Float32Array(PARTICLE_COUNT * 3);
-    const baseColors = new Float32Array(PARTICLE_COUNT * 3);
-    const photoColors = new Float32Array(PARTICLE_COUNT * 3);
-    const photoColors2 = new Float32Array(PARTICLE_COUNT * 3);
-    const roles = new Float32Array(PARTICLE_COUNT);
-    const unfurls = new Float32Array(PARTICLE_COUNT);
-    const cells = new Float32Array(PARTICLE_COUNT);
-    const sizes = new Float32Array(PARTICLE_COUNT);
+    const budPositions = new Float32Array(activeParticleCount * 3);
+    const flowerPositions = new Float32Array(activeParticleCount * 3);
+    const photoPositions = new Float32Array(activeParticleCount * 3);
+    const photoPositions2 = new Float32Array(activeParticleCount * 3);
+    const baseColors = new Float32Array(activeParticleCount * 3);
+    const photoColors = new Float32Array(activeParticleCount * 3);
+    const photoColors2 = new Float32Array(activeParticleCount * 3);
+    const roles = new Float32Array(activeParticleCount);
+    const unfurls = new Float32Array(activeParticleCount);
+    const cells = new Float32Array(activeParticleCount);
+    const sizes = new Float32Array(activeParticleCount);
 
     particles.forEach((p, i) => {
       budPositions.set(p.budPos, i * 3);
@@ -624,7 +631,7 @@ export default function BloomCanvas({
       roles[i] = p.role;
       unfurls[i] = p.unfurl;
       cells[i] = p.cellIndex;
-      sizes[i] = p.size;
+      sizes[i] = isMobile ? p.size * 1.18 : p.size;
     });
 
     const uniforms = {
@@ -637,7 +644,7 @@ export default function BloomCanvas({
       uAudioEnergy: { value: 0 },
       uHoverPos: { value: hoverPos },
       uRippleStrength: { value: 0 },
-      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+      uPixelRatio: { value: activePixelRatio },
     };
 
     let activeObject: THREE.Object3D;
@@ -650,7 +657,7 @@ export default function BloomCanvas({
       instGeom.index = baseQuad.index;
       instGeom.attributes.position = baseQuad.attributes.position;
       instGeom.attributes.uv = baseQuad.attributes.uv;
-      instGeom.instanceCount = PARTICLE_COUNT;
+      instGeom.instanceCount = activeParticleCount;
 
       instGeom.setAttribute('aBudPos', new THREE.InstancedBufferAttribute(budPositions, 3));
       instGeom.setAttribute('aFlowerPos', new THREE.InstancedBufferAttribute(flowerPositions, 3));
@@ -879,9 +886,9 @@ export default function BloomCanvas({
     }
 
     // Secondary floating firefly / pollen particle layer
-    const fireflyPos = new Float32Array(FIREFLY_COUNT * 3);
-    const fireflyPhase = new Float32Array(FIREFLY_COUNT);
-    for (let i = 0; i < FIREFLY_COUNT; i++) {
+    const fireflyPos = new Float32Array(activeFireflyCount * 3);
+    const fireflyPhase = new Float32Array(activeFireflyCount);
+    for (let i = 0; i < activeFireflyCount; i++) {
       fireflyPos[i * 3] = (Math.random() - 0.5) * 10;
       fireflyPos[i * 3 + 1] = Math.random() * 8 - 3;
       fireflyPos[i * 3 + 2] = (Math.random() - 0.5) * 8;
@@ -894,7 +901,7 @@ export default function BloomCanvas({
       uTime: { value: 0 },
       uColor: { value: new THREE.Color(themeMeta.accentHex) },
       uAudioEnergy: { value: 0 },
-      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+      uPixelRatio: { value: activePixelRatio },
     };
     const fireflyMat = new THREE.ShaderMaterial({
       uniforms: fireflyUniforms,
@@ -955,7 +962,7 @@ export default function BloomCanvas({
     let cancelled = false;
     if (photoUrl) {
       hasPhotoRef.current = true;
-      void samplePhotoPixels(photoUrl, PARTICLE_COUNT).then((res) => {
+      void samplePhotoPixels(photoUrl, activeParticleCount).then((res) => {
         if (cancelled || !res) return;
         const posAttr = disposeGeometry.getAttribute('aPhotoPos') as THREE.BufferAttribute;
         const colAttr = disposeGeometry.getAttribute('aPhotoColor') as THREE.BufferAttribute;
@@ -965,7 +972,7 @@ export default function BloomCanvas({
         colAttr.needsUpdate = true;
         uniforms.uHasPhoto.value = 1;
         setHasPhotoLoaded(true);
-        onLog?.(`photo-morph: sampled ${PARTICLE_COUNT} pixels (photo 1)`);
+        onLog?.(`photo-morph: sampled ${activeParticleCount} pixels (photo 1)`);
       });
     } else {
       hasPhotoRef.current = false;
@@ -973,7 +980,7 @@ export default function BloomCanvas({
     }
 
     if (photoUrl2) {
-      void samplePhotoPixels(photoUrl2, PARTICLE_COUNT).then((res) => {
+      void samplePhotoPixels(photoUrl2, activeParticleCount).then((res) => {
         if (cancelled || !res) return;
         const posAttr2 = disposeGeometry.getAttribute('aPhotoPos2') as THREE.BufferAttribute;
         const colAttr2 = disposeGeometry.getAttribute('aPhotoColor2') as THREE.BufferAttribute;
@@ -982,7 +989,7 @@ export default function BloomCanvas({
         posAttr2.needsUpdate = true;
         colAttr2.needsUpdate = true;
         uniforms.uHasPhoto2.value = 1;
-        onLog?.(`photo-morph: sampled ${PARTICLE_COUNT} pixels (photo 2)`);
+        onLog?.(`photo-morph: sampled ${activeParticleCount} pixels (photo 2)`);
       });
     }
 
@@ -1094,17 +1101,19 @@ export default function BloomCanvas({
       }
 
       if (!userInteracting) {
+        const aspect = camera.aspect || 1;
+        const zoomOut = aspect < 0.85 ? 2.2 : 0;
         const angle = p * Math.PI * 1.45 - 0.35;
-        let radius = 7.2;
+        let radius = 7.2 + zoomOut;
         let camY = 1.6;
         if (p >= 0.38 && p < 0.66) {
-          radius = 5.6;
+          radius = 5.6 + zoomOut;
           camY = 0.85 + Math.sin((p - 0.38) * 10) * 0.7;
         } else if (p >= 0.66 && p < 0.84) {
-          radius = 4.6;
+          radius = 4.6 + zoomOut * 0.8;
           camY = 1.4;
         } else if (p >= 0.84) {
-          radius = hasPhotoRef.current ? 5.8 : 6.8;
+          radius = (hasPhotoRef.current ? 5.8 : 6.8) + zoomOut;
           camY = hasPhotoRef.current ? 0.55 : 1.1;
         }
 
@@ -1160,13 +1169,13 @@ export default function BloomCanvas({
 
       {/* Read Phase: Clickable Multilingual Spotlight Card (Web Speech voiceover) */}
       {showOverlays && currentPhase === 'read' && (
-        <div className="absolute inset-x-4 bottom-24 sm:bottom-28 flex justify-center z-10 pointer-events-none">
-          <div className="pointer-events-auto max-w-xl w-full rounded-2xl border border-white/10 bg-[#0c0c10]/78 backdrop-blur-md px-5 py-4 shadow-2xl">
-            <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-[0.2em] text-white/50 mb-3">
-              <span>Tap any language to listen</span>
+        <div className="absolute inset-x-3 sm:inset-x-4 bottom-24 sm:bottom-28 flex justify-center z-10 pointer-events-none">
+          <div className="pointer-events-auto max-w-xl w-full rounded-2xl border border-white/10 bg-[#0c0c10]/82 backdrop-blur-md px-3.5 sm:px-5 py-3 sm:py-4 shadow-2xl">
+            <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono uppercase tracking-[0.18em] text-white/50 mb-2.5">
+              <span>Tap to listen</span>
               <span>{preset.phrases.length} Languages</span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {featuredPhrases.map((item) => {
                 const isSpeaking = speakingLang === item.lang;
                 return (
@@ -1174,21 +1183,21 @@ export default function BloomCanvas({
                     key={item.lang}
                     type="button"
                     onClick={() => handleSpeakPhrase(item)}
-                    className={`text-left rounded-xl border px-3 py-2 transition ${
+                    className={`text-left rounded-xl border px-2.5 sm:px-3 py-2 transition ${
                       isSpeaking
                         ? 'border-white/40 bg-white/15'
                         : 'border-white/8 bg-white/[0.03] hover:border-white/25 hover:bg-white/[0.08]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <p className="text-sm font-medium text-white truncate">{item.text}</p>
+                      <p className="text-xs sm:text-sm font-medium text-white truncate">{item.text}</p>
                       <Volume2
                         className={`w-3 h-3 shrink-0 ${
                           isSpeaking ? 'text-rose-300 animate-pulse' : 'text-white/30'
                         }`}
                       />
                     </div>
-                    <p className="text-[11px] font-mono text-white/45 mt-0.5 truncate">
+                    <p className="text-[10px] sm:text-[11px] font-mono text-white/45 mt-0.5 truncate">
                       {item.lang} · {item.english}
                     </p>
                   </button>
@@ -1201,23 +1210,23 @@ export default function BloomCanvas({
 
       {/* Finale Phase: Poetic serif quote & custom note */}
       {showOverlays && currentPhase === 'finale' && (!hasPhotoLoaded || customNote || recipientName) && (
-        <div className="pointer-events-none absolute inset-x-4 bottom-16 sm:bottom-20 flex justify-center z-10">
-          <div className="max-w-xl w-full text-center rounded-2xl border border-white/10 bg-[#0c0c10]/70 backdrop-blur-md px-6 py-5 shadow-2xl">
+        <div className="pointer-events-none absolute inset-x-3 sm:inset-x-4 bottom-24 sm:bottom-28 flex justify-center z-10">
+          <div className="max-w-xl w-full text-center rounded-2xl border border-white/10 bg-[#0c0c10]/75 backdrop-blur-md px-4 sm:px-6 py-4 sm:py-5 shadow-2xl">
             {(recipientName || senderName) && (
-              <p className="text-xs font-mono uppercase tracking-[0.22em] text-white/55 mb-2">
+              <p className="text-[10px] sm:text-xs font-mono uppercase tracking-[0.2em] text-white/55 mb-1.5">
                 {recipientName ? `For ${recipientName}` : ''}
                 {recipientName && senderName ? ' · ' : ''}
                 {senderName ? `From ${senderName}` : ''}
               </p>
             )}
             <p
-              className="text-lg sm:text-2xl text-white/95 italic leading-relaxed"
+              className="text-base sm:text-2xl text-white/95 italic leading-relaxed"
               style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
             >
               “{preset.finaleQuote}”
             </p>
             {customNote && (
-              <p className="mt-3 text-sm text-white/75 leading-relaxed max-w-md mx-auto">
+              <p className="mt-2.5 text-xs sm:text-sm text-white/75 leading-relaxed max-w-md mx-auto">
                 {customNote}
               </p>
             )}

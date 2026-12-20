@@ -148,7 +148,7 @@ function GardenViewerInner() {
       )}
 
       {/* Top Garden Header */}
-      <div className="absolute top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+      <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         <div className="pointer-events-auto rounded-full border border-white/10 bg-[#0c0c10]/75 backdrop-blur-md px-4 py-1.5">
           <span className="text-xs font-mono text-white/90">
             {garden.title || 'Group Bouquet'}
@@ -169,7 +169,7 @@ function GardenViewerInner() {
 
       {/* Bottom Contributor Selector Ring */}
       {blooms.length > 0 && (
-        <div className="absolute bottom-12 inset-x-4 z-20 flex justify-center pointer-events-none">
+        <div className="absolute bottom-[max(3.25rem,calc(env(safe-area-inset-bottom)+2.5rem))] inset-x-3 sm:inset-x-4 z-20 flex justify-center pointer-events-none">
           <div className="pointer-events-auto flex items-center gap-2 overflow-x-auto max-w-2xl rounded-2xl border border-white/10 bg-[#0c0c10]/78 backdrop-blur-md p-2">
             {blooms.map((b, idx) => {
               const active = idx === selectedIdx;
@@ -197,7 +197,7 @@ function GardenViewerInner() {
       )}
 
       {/* Subtle Flow Labs Virality Footer */}
-      <div className="absolute bottom-3 inset-x-4 z-20 flex items-center justify-between text-[10px] font-mono text-white/40 pointer-events-none">
+      <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-4 z-20 flex items-center justify-between text-[10px] font-mono text-white/40 pointer-events-none">
         <a
           href="/bloom"
           className="pointer-events-auto hover:text-white/80 transition"

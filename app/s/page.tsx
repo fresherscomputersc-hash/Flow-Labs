@@ -345,7 +345,7 @@ function RecipientExperienceInner() {
             placeholder="Enter secret PIN or date"
             value={pinInput}
             onChange={(e) => setPinInput(e.target.value)}
-            className="w-full text-center tracking-[0.25em] rounded-xl border border-white/15 bg-white/[0.04] px-4 py-3 text-sm text-white placeholder:tracking-normal placeholder:text-white/35 focus:outline-none focus:border-white/40"
+            className="w-full text-center tracking-[0.25em] rounded-xl border border-white/15 bg-white/[0.04] px-4 py-3 text-base sm:text-sm text-white placeholder:tracking-normal placeholder:text-white/35 focus:outline-none focus:border-white/40"
           />
           {pinError && <p className="text-xs text-rose-300">{pinError}</p>}
           <button
@@ -448,7 +448,7 @@ function RecipientExperienceInner() {
       {/* Minimal Recipient Controls */}
       {opened && (
         <>
-          <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+          <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 sm:top-4 sm:right-4 z-20 flex items-center gap-2">
             <button
               onClick={() => captureFnRef.current?.()}
               aria-label="Save as wallpaper"
@@ -484,7 +484,7 @@ function RecipientExperienceInner() {
 
           {/* Finale Spark Reaction Bar */}
           {progress >= 0.94 && (
-            <div className="absolute bottom-10 left-1/2 -translate-x-1/2 z-20 w-[min(92vw,360px)]">
+            <div className="absolute bottom-[max(3.25rem,calc(env(safe-area-inset-bottom)+2.5rem))] left-1/2 -translate-x-1/2 z-20 w-[min(92vw,360px)]">
               {reactionSent ? (
                 <div className="rounded-full border border-emerald-400/30 bg-[#0c0c10]/80 backdrop-blur-md px-4 py-2 text-center text-xs font-mono text-emerald-300">
                   Spark sent back {selectedEmoji}
@@ -500,7 +500,7 @@ function RecipientExperienceInner() {
                         key={em}
                         type="button"
                         onClick={() => setSelectedEmoji(em)}
-                        className={`w-7 h-7 rounded-full text-sm transition ${
+                        className={`w-8 h-8 rounded-full text-sm transition ${
                           selectedEmoji === em ? 'bg-white/15 scale-110' : 'opacity-60 hover:opacity-100'
                         }`}
                       >
@@ -514,7 +514,7 @@ function RecipientExperienceInner() {
                     placeholder="Reply (optional)"
                     value={replyNote}
                     onChange={(e) => setReplyNote(e.target.value)}
-                    className="flex-1 min-w-0 bg-transparent px-2 text-xs text-white placeholder:text-white/35 focus:outline-none"
+                    className="flex-1 min-w-0 bg-transparent px-2 text-base sm:text-xs text-white placeholder:text-white/35 focus:outline-none"
                   />
                   <button
                     type="submit"
@@ -532,7 +532,7 @@ function RecipientExperienceInner() {
           {progress >= 0.94 && (
             <a
               href="/bloom"
-              className="absolute bottom-4 left-4 z-20 text-[10px] font-mono tracking-wider text-white/55 hover:text-white transition"
+              className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-4 z-20 text-[10px] font-mono tracking-wider text-white/55 hover:text-white transition"
             >
               Craft your own 3D Bloom →
             </a>
@@ -542,7 +542,7 @@ function RecipientExperienceInner() {
             href="https://theflowlabs.online"
             target="_blank"
             rel="noreferrer"
-            className="absolute bottom-4 right-4 z-20 text-[10px] font-mono tracking-wider text-white/35 hover:text-white/70 transition"
+            className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-4 z-20 text-[10px] font-mono tracking-wider text-white/35 hover:text-white/70 transition"
           >
             Built by The Flow Labs
           </a>

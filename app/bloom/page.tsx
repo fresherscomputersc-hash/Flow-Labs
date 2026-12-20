@@ -422,23 +422,31 @@ export default function BloomStudioPage() {
         />
 
         {/* Top HUD: Brand & Phase Pills */}
-        <div className="absolute top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-3 pointer-events-none">
-          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-white/10 bg-[#0c0c10]/75 backdrop-blur-md px-3.5 py-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-rose-400" />
-            <span className="text-xs font-mono tracking-wider text-white/90">FLOW LABS · BLOOM</span>
+        <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/10 bg-[#0c0c10]/80 backdrop-blur-md px-3 py-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <span className="text-[11px] sm:text-xs font-mono tracking-wider text-white/90">BLOOM</span>
             <span className="hidden sm:inline text-[11px] font-mono text-white/40">
               {presetMeta.phrases.length} langs · 4,200 glyphs
             </span>
           </div>
 
-          <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/10 bg-[#0c0c10]/75 backdrop-blur-md p-1">
+          <button
+            onClick={() => setPanelOpen((v) => !v)}
+            className="pointer-events-auto lg:hidden flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0c0c10]/85 backdrop-blur-md px-3 py-1.5 text-[11px] font-mono text-white/90"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            {panelOpen ? 'Full 3D' : 'Customize'}
+          </button>
+
+          <div className="pointer-events-auto flex items-center gap-1 overflow-x-auto max-w-full rounded-full border border-white/10 bg-[#0c0c10]/78 backdrop-blur-md p-1 order-3 sm:order-2">
             {BLOOM_PHASES.map((phase) => {
               const active = currentPhase === phase.id;
               return (
                 <button
                   key={phase.id}
                   onClick={() => handlePhaseJump(phase.start)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider transition ${
+                  className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] sm:text-[11px] font-mono uppercase tracking-wider transition ${
                     active
                       ? 'bg-white text-[#050507] font-semibold'
                       : 'text-white/55 hover:text-white'
@@ -449,18 +457,10 @@ export default function BloomStudioPage() {
               );
             })}
           </div>
-
-          <button
-            onClick={() => setPanelOpen((v) => !v)}
-            className="pointer-events-auto lg:hidden flex items-center gap-1.5 rounded-full border border-white/10 bg-[#0c0c10]/80 backdrop-blur-md px-3 py-1.5 text-xs font-mono text-white/85"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            {panelOpen ? 'Hide' : 'Studio'}
-          </button>
         </div>
 
         {/* Bottom HUD: Playback Scrubber + Mini Terminal */}
-        <div className="absolute bottom-4 left-4 right-4 z-20 flex flex-col gap-2 pointer-events-none">
+        <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 right-3 sm:bottom-4 sm:left-4 sm:right-4 z-20 flex flex-col gap-2 pointer-events-none">
           {terminalOpen && (
             <div className="pointer-events-auto max-w-md rounded-xl border border-white/10 bg-[#0a0a0d]/85 backdrop-blur-md p-3 font-mono text-[11px] text-emerald-300/85 shadow-xl">
               {logs.map((line, i) => (
@@ -528,7 +528,10 @@ export default function BloomStudioPage() {
 
       {/* Right / Bottom Configuration Panel */}
       {panelOpen && (
-        <aside className="w-full lg:w-[400px] xl:w-[420px] max-h-[48dvh] lg:max-h-full overflow-y-auto border-t lg:border-t-0 lg:border-l border-white/10 bg-[#0a0a0e]/95 backdrop-blur-xl p-5 flex flex-col gap-5 z-30">
+        <aside className="w-full lg:w-[400px] xl:w-[420px] max-h-[52dvh] lg:max-h-full overflow-y-auto border-t lg:border-t-0 lg:border-l border-white/10 bg-[#0a0a0e]/95 backdrop-blur-xl px-4 sm:px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:py-5 flex flex-col gap-5 z-30 rounded-t-3xl lg:rounded-none shadow-2xl">
+          <div className="lg:hidden flex justify-center -mt-1">
+            <span className="w-10 h-1 rounded-full bg-white/20" />
+          </div>
           <div className="flex items-center justify-between">
             <div>
               <h1 className="text-base font-semibold tracking-tight text-white">Creator Studio</h1>
@@ -675,7 +678,7 @@ export default function BloomStudioPage() {
                 maxLength={40}
                 value={recipientName}
                 onChange={(e) => setRecipientName(e.target.value)}
-                className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
+                className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 sm:py-2 text-base sm:text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
               />
               <input
                 type="text"
@@ -683,7 +686,7 @@ export default function BloomStudioPage() {
                 maxLength={40}
                 value={senderName}
                 onChange={(e) => setSenderName(e.target.value)}
-                className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
+                className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 sm:py-2 text-base sm:text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
               />
             </div>
             <div className="relative">
@@ -693,7 +696,7 @@ export default function BloomStudioPage() {
                 rows={2}
                 value={customNote}
                 onChange={(e) => setCustomNote(e.target.value)}
-                className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30 resize-none"
+                className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 sm:py-2 text-base sm:text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30 resize-none"
               />
               <span className="absolute bottom-2 right-2.5 text-[10px] font-mono text-white/35">
                 {customNote.length}/160
