@@ -5,11 +5,16 @@ import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { ArrowRight, Plus, Sparkles } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { FLOWERS, type BloomShareRecord } from '@/lib/bloom-data';
+import { FLOWERS, isAsciiStyle, type BloomShareRecord } from '@/lib/bloom-data';
 
 const BloomCanvas = dynamic(() => import('@/components/bloom/BloomCanvas'), {
   ssr: false,
   loading: () => <div className="w-full h-full bg-[#050507]" />,
+});
+
+const AsciiBloomCanvas = dynamic(() => import('@/components/bloom/AsciiBloomCanvas'), {
+  ssr: false,
+  loading: () => <div className="w-full h-full bg-[#050305]" />,
 });
 
 interface GardenRow {
@@ -110,21 +115,36 @@ function GardenViewerInner() {
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden bg-[#050507] text-white">
       {activeBloom ? (
-        <BloomCanvas
-          key={activeBloom.id}
-          flowerType={activeBloom.flower_type}
-          messageType={activeBloom.message_type}
-          animationStyle={activeBloom.animation_style}
-          theme={activeBloom.theme ?? 'default'}
-          photoUrl={activeBloom.photo_url}
-          photoUrl2={activeBloom.photo_url_2}
-          recipientName={activeBloom.recipient_name || garden.recipient_name}
-          senderName={activeBloom.sender_name}
-          customNote={activeBloom.custom_note}
-          progress={0.72}
-          isPlaying
-          showOverlays
-        />
+        isAsciiStyle(activeBloom.animation_style) ? (
+          <AsciiBloomCanvas
+            key={activeBloom.id}
+            mode={activeBloom.animation_style}
+            messageType={activeBloom.message_type}
+            theme={activeBloom.theme ?? 'default'}
+            photoUrl={activeBloom.photo_url}
+            recipientName={activeBloom.recipient_name || garden.recipient_name}
+            senderName={activeBloom.sender_name}
+            customNote={activeBloom.custom_note}
+            progress={0.85}
+            isPlaying
+          />
+        ) : (
+          <BloomCanvas
+            key={activeBloom.id}
+            flowerType={activeBloom.flower_type}
+            messageType={activeBloom.message_type}
+            animationStyle={activeBloom.animation_style}
+            theme={activeBloom.theme ?? 'default'}
+            photoUrl={activeBloom.photo_url}
+            photoUrl2={activeBloom.photo_url_2}
+            recipientName={activeBloom.recipient_name || garden.recipient_name}
+            senderName={activeBloom.sender_name}
+            customNote={activeBloom.custom_note}
+            progress={0.72}
+            isPlaying
+            showOverlays
+          />
+        )
       ) : (
         <div className="w-full h-full flex flex-col items-center justify-center px-6 text-center">
           <Sparkles className="w-6 h-6 text-rose-300 mb-4" />

@@ -1,6 +1,33 @@
 export type FlowerType = 'rose' | 'sunflower' | 'lotus' | 'sakura';
 export type MessageType = 'love' | 'sorry' | 'miss_you' | 'thank_you';
-export type AnimationStyle = 'typographic' | 'constellation';
+export type AnimationStyle =
+  | 'typographic'
+  | 'constellation'
+  | 'ascii_heart'
+  | 'ascii_letter'
+  | 'ascii_portrait';
+
+export type AsciiMode = 'ascii_heart' | 'ascii_letter' | 'ascii_portrait';
+
+export function isAsciiStyle(style: AnimationStyle | string | null | undefined): style is AsciiMode {
+  return style === 'ascii_heart' || style === 'ascii_letter' || style === 'ascii_portrait';
+}
+
+export interface StyleOptionMeta {
+  id: AnimationStyle;
+  label: string;
+  shortLabel: string;
+  group: '3d' | 'ascii';
+  hint: string;
+}
+
+export const STYLE_OPTIONS: StyleOptionMeta[] = [
+  { id: 'typographic', label: 'Typographic', shortLabel: 'Typographic', group: '3d', hint: '3D glyph flower' },
+  { id: 'constellation', label: 'Constellation', shortLabel: 'Constellation', group: '3d', hint: '3D star cloud' },
+  { id: 'ascii_heart', label: 'Heart Morph', shortLabel: 'ASCII Heart', group: 'ascii', hint: 'ASCII heart + 30 langs' },
+  { id: 'ascii_letter', label: 'Letter → Rose', shortLabel: 'Letter → Rose', group: 'ascii', hint: 'Envelope opens to rose' },
+  { id: 'ascii_portrait', label: 'ASCII Portrait', shortLabel: 'ASCII Eyes', group: 'ascii', hint: 'Photo to crisp ASCII' },
+];
 export type AudioPreset = 'velvet_pad' | 'celestial_chime' | 'sakura_drone';
 export type BloomPhase = 'bud' | 'stem' | 'bloom' | 'read' | 'finale';
 export type BloomTheme = 'default' | 'midnight_velvet' | 'gold_leaf' | 'aurora' | 'obsidian_ink';
@@ -105,12 +132,14 @@ export interface BloomShareRecord {
   created_at: string;
 }
 
-export type ExpiryOption = '24h' | '7d' | '30d';
+export type ExpiryOption = '24h' | '48h' | '72h';
+
+export const MAX_BLOOM_EXPIRY_HOURS = 72; // 3 days maximum
 
 export const EXPIRY_OPTIONS: { id: ExpiryOption; label: string; hours: number }[] = [
   { id: '24h', label: '24 Hours', hours: 24 },
-  { id: '7d', label: '7 Days', hours: 24 * 7 },
-  { id: '30d', label: '30 Days', hours: 24 * 30 },
+  { id: '48h', label: '2 Days', hours: 48 },
+  { id: '72h', label: '3 Days (Max)', hours: 72 },
 ];
 
 export interface FlowerMeta {
@@ -361,3 +390,157 @@ export function getPhaseFromProgress(progress: number): BloomPhase {
   if (progress < 0.84) return 'read';
   return 'finale';
 }
+
+export const ASCII_TAPESTRY_PHRASES: Record<MessageType, string[]> = {
+  love: [
+    'Ami tomake bhalobashi',
+    'Wo ai ni',
+    "T'estimo",
+    "S'agapo",
+    'Ti amo',
+    'Te amo',
+    'Mahal kita',
+    'Ek is lief vir jou',
+    'Seni seviyorum',
+    'Te dua',
+    "Je t'aime",
+    'Ich liebe dich',
+    'Aishiteru',
+    'Saranghae',
+    'Eu te amo',
+    'Ik hou van jou',
+    'Kocham cie',
+    'Jag alskar dig',
+    'Nakupenda',
+    'Aku cinta kamu',
+    'Eg elska thig',
+    'Main tumse pyar',
+    'Mu tumaku bhalapae',
+    'Anh yeu em',
+    'Chan rak khun',
+    'Ya tebya lyublyu',
+    'Ana uhibbuka',
+    'Miluji te',
+    'Szeretlek',
+    'Te iubesc',
+  ],
+  sorry: [
+    "I'm sorry",
+    'Mujhe maaf karo',
+    'Mote khyama kara',
+    'Gomennasai',
+    'Mianhae',
+    'Lo siento',
+    'Je suis desole',
+    'Es tut mir leid',
+    'Mi dispiace',
+    'Me desculpe',
+    'Dui bu qi',
+    'Xin loi',
+    'Ozur dilerim',
+    'Syngnomi',
+    'Het spijt me',
+    'Forlat mig',
+    'Przepraszam',
+    'Maafkan aku',
+    'Nisamehe',
+    'Prosti menya',
+    'Ana asif',
+    'Patawarin ako',
+    'Ami khoma chai',
+    'Promin mi',
+    'Ne haragudj',
+    'Imi pare rau',
+    'Anteeksi',
+    'Undskyld',
+    'Lo sinto',
+    'Forgive me',
+  ],
+  miss_you: [
+    'I miss you',
+    'Yaad aati hai',
+    'Mane paduchhi',
+    'Aitai yo',
+    'Bogo sipeo',
+    'Te extrano',
+    'Tu me manques',
+    'Ich vermisse dich',
+    'Mi manchi',
+    'Sinto sua falta',
+    'Wo xiang ni',
+    'Nho ban',
+    'Seni ozledim',
+    'Mou leipeis',
+    'Ik mis je',
+    'Jag saknar dig',
+    'Teskni za toba',
+    'Merindukanmu',
+    'Nimekukumbuka',
+    'Ya skuchayu',
+    'Ashtaq ilayk',
+    'Miss na kita',
+    'Mone pore',
+    'Chybish mi',
+    'Hianyzol',
+    'Mi-e dor de tine',
+    'Kaipaan sinua',
+    'Jeg savner dig',
+    'Khid thueng',
+    'Think of you',
+  ],
+  thank_you: [
+    'Thank you',
+    'Dhanyawad',
+    'Dhanyabad',
+    'Arigatou',
+    'Gomawoyo',
+    'Gracias',
+    'Merci',
+    'Danke schon',
+    'Grazie',
+    'Obrigado',
+    'Xie xie ni',
+    'Cam on ban',
+    'Tesekkur ederim',
+    'Efharisto',
+    'Dank je wel',
+    'Tack sa mycket',
+    'Dziekuje',
+    'Terima kasih',
+    'Asante sana',
+    'Spasibo',
+    'Shukran lak',
+    'Salamat po',
+    'Dhanyobad',
+    'Dekuji',
+    'Koszonom',
+    'Multumesc',
+    'Kiitos',
+    'Tak skal du have',
+    'Khob khun',
+    'Grateful for you',
+  ],
+};
+
+export const ASCII_CORE_WORDS: Record<MessageType, { intro: [string, string]; core: string; letterFallback: string }> = {
+  love: {
+    intro: ['I LOVE', 'YOU'],
+    core: 'LOVE YOU',
+    letterFallback: 'My dear, some words fade, but a rose blooms for you.',
+  },
+  sorry: {
+    intro: ["I'M", 'SORRY'],
+    core: 'FORGIVE ME',
+    letterFallback: 'Even in silence, every petal carries what words struggle to say.',
+  },
+  miss_you: {
+    intro: ['I MISS', 'YOU'],
+    core: 'MISS YOU',
+    letterFallback: 'Distance only measures space; every thought returns to you.',
+  },
+  thank_you: {
+    intro: ['THANK', 'YOU'],
+    core: 'GRATEFUL',
+    letterFallback: 'Gratitude is the quietest bloom, yet it stays the longest.',
+  },
+};

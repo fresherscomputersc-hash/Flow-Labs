@@ -6,11 +6,16 @@ import { useSearchParams } from 'next/navigation';
 import { Camera, Flame, Lock, RotateCcw, Send, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { BloomAudioEngine } from '@/lib/bloom-audio';
-import { FLOWERS, type BloomShareRecord } from '@/lib/bloom-data';
+import { FLOWERS, isAsciiStyle, type BloomShareRecord } from '@/lib/bloom-data';
 
 const BloomCanvas = dynamic(() => import('@/components/bloom/BloomCanvas'), {
   ssr: false,
   loading: () => <div className="w-full h-full bg-[#050507]" />,
+});
+
+const AsciiBloomCanvas = dynamic(() => import('@/components/bloom/AsciiBloomCanvas'), {
+  ssr: false,
+  loading: () => <div className="w-full h-full bg-[#050305]" />,
 });
 
 const REACTION_EMOJIS = ['❤️', '✨', '🥹', '🌸'] as const;
@@ -382,23 +387,40 @@ function RecipientExperienceInner() {
 
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden bg-[#050507] text-white">
-      <BloomCanvas
-        flowerType={record.flower_type}
-        messageType={record.message_type}
-        animationStyle={record.animation_style}
-        theme={record.theme ?? 'default'}
-        photoUrl={record.photo_url}
-        photoUrl2={record.photo_url_2}
-        recipientName={record.recipient_name}
-        senderName={record.sender_name}
-        customNote={record.custom_note}
-        progress={progress}
-        isPlaying={isPlaying}
-        getAudioEnergy={getAudioEnergy}
-        onCaptureReady={handleCaptureReady}
-        onProgressChange={setProgress}
-        showOverlays={opened}
-      />
+      {isAsciiStyle(record.animation_style) ? (
+        <AsciiBloomCanvas
+          mode={record.animation_style}
+          messageType={record.message_type}
+          theme={record.theme ?? 'default'}
+          photoUrl={record.photo_url}
+          recipientName={record.recipient_name}
+          senderName={record.sender_name}
+          customNote={record.custom_note}
+          progress={progress}
+          isPlaying={isPlaying}
+          getAudioEnergy={getAudioEnergy}
+          onCaptureReady={handleCaptureReady}
+          onProgressChange={setProgress}
+        />
+      ) : (
+        <BloomCanvas
+          flowerType={record.flower_type}
+          messageType={record.message_type}
+          animationStyle={record.animation_style}
+          theme={record.theme ?? 'default'}
+          photoUrl={record.photo_url}
+          photoUrl2={record.photo_url_2}
+          recipientName={record.recipient_name}
+          senderName={record.sender_name}
+          customNote={record.custom_note}
+          progress={progress}
+          isPlaying={isPlaying}
+          getAudioEnergy={getAudioEnergy}
+          onCaptureReady={handleCaptureReady}
+          onProgressChange={setProgress}
+          showOverlays={opened}
+        />
+      )}
 
       {/* Atmospheric Tap-to-Open Gate */}
       {!opened && (

@@ -27,6 +27,15 @@ function sendJson(res, status, data) {
 }
 
 const ALLOWED_EMOJIS = new Set(['❤️', '✨', '🥹', '🌸']);
+const MAX_LIFETIME_MS = 3 * 24 * 60 * 60 * 1000; // 3 days max
+
+function clampExpiresAt(raw) {
+  const now = Date.now();
+  const maxMs = now + MAX_LIFETIME_MS;
+  const parsed = raw ? Date.parse(raw) : maxMs;
+  if (!Number.isFinite(parsed) || parsed <= now) return new Date(maxMs).toISOString();
+  return new Date(Math.min(parsed, maxMs)).toISOString();
+}
 
 async function handleCreate(req, res, supabase) {
   if (req.method !== 'POST') {
@@ -65,7 +74,7 @@ async function handleCreate(req, res, supabase) {
     pin_hint: pinHash && body.pin_hint ? String(body.pin_hint).trim().slice(0, 80) : null,
     view_token: viewToken,
     garden_id: body.garden_id || null,
-    expires_at: body.expires_at,
+    expires_at: clampExpiresAt(body.expires_at),
   };
 
   const { error } = await supabase.from('bloom_shares').insert(payload);
