@@ -66,6 +66,20 @@ function lerp3(
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
+function smoothstepVal(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(0.0001, edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function detectWebGL(): boolean {
+  try {
+    const c = document.createElement('canvas');
+    return Boolean(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+  } catch {
+    return false;
+  }
+}
+
 function createGlyphAtlas(phrases: PhraseEntry[]): THREE.CanvasTexture {
   const size = 2048;
   const grid = 8;
@@ -216,95 +230,116 @@ function generateFlowerParticles(flowerType: FlowerType, theme: BloomTheme): Par
     let unfurl = 1 - t;
 
     if (flowerType === 'rose') {
-      const petalCount = 34;
+      // Botanical Rose: tight spiral-folded inner bud transitioning into reflexed outer petals
+      // with S-curve cupping, curled outer lip, asymmetry ruffle, and higher density along rims.
+      const petalCount = 38;
       const pIdx = i % petalCount;
-      const ringT = pIdx / petalCount;
-      const angle = pIdx * goldenAngle;
-      const u = rand();
-      const v = (rand() - 0.5) * 2;
+      const ringT = pIdx / petalCount; // 0 = tight inner bud, 1 = broad reflexed outer petal
+      const angle = pIdx * goldenAngle + Math.sin(pIdx * 1.9) * 0.08;
+      // Bias radial sample u toward petal rim (0.75-1.0) so edges read razor-sharp
+      const uRaw = rand();
+      const u = uRaw > 0.62 ? 0.72 + rand() * 0.28 : Math.sqrt(uRaw);
+      const vRaw = (rand() - 0.5) * 2;
+      const v = Math.sign(vRaw) * Math.pow(Math.abs(vRaw), 0.75); // crisp edge weighting
 
-      const radius = 0.25 + ringT * 1.95 + u * (0.45 + ringT * 0.55);
-      const cup = Math.pow(u, 1.35) * (1.25 - ringT * 0.55) + (1 - ringT) * 0.65;
-      const spreadAngle = angle + v * (0.35 + ringT * 0.22);
+      const petalWidth = (0.42 + ringT * 0.34) * Math.sin(Math.pow(u, 0.72) * Math.PI);
+      const spreadAngle = angle + v * petalWidth;
+      const ruffle = Math.sin(v * 3.1 + pIdx * 2.1) * 0.055 * ringT * u;
+      const sCurve = Math.sin(u * Math.PI * 1.15) * (0.42 + ringT * 0.24) - Math.pow(u, 3.0) * ringT * 0.52;
+      const outerLipCurl = Math.pow(Math.max(0, u - 0.72) / 0.28, 1.8) * ringT * 0.34;
+      const radius = 0.18 + ringT * 1.85 + u * (0.36 + ringT * 0.72) + outerLipCurl + ruffle;
 
-      fx = Math.cos(spreadAngle) * radius * (0.85 + Math.cos(v * 1.2) * 0.15);
-      fz = Math.sin(spreadAngle) * radius * (0.85 + Math.cos(v * 1.2) * 0.15);
-      fy = 0.6 + cup - ringT * 0.32 + Math.sin(u * Math.PI) * 0.22;
+      fx = Math.cos(spreadAngle) * radius;
+      fz = Math.sin(spreadAngle) * radius;
+      fy = 0.52 + sCurve + (1 - ringT) * 0.88 - outerLipCurl * 0.45 + Math.cos(v * 1.8) * 0.08;
 
-      color = ringT < 0.45 ? lerp3(c0, c1, ringT / 0.45) : lerp3(c1, c2, (ringT - 0.45) / 0.55);
+      const rimHighlight = smoothstepVal(0.68, 1.0, u) * 0.42 + Math.abs(v) * 0.18;
+      color = lerp3(lerp3(c0, c1, ringT), c2, Math.min(1, rimHighlight));
       unfurl = 1 - ringT;
     } else if (flowerType === 'sunflower') {
-      if (i < headCount * 0.42) {
-        const st = i / (headCount * 0.42);
-        const a = i * goldenAngle;
-        const rad = Math.sqrt(st) * 1.15;
+      // Botanical Sunflower: true Vogel phyllotaxis Fibonacci seed disc + staggered dual-tier twisted rays
+      if (i < headCount * 0.44) {
+        const n = i;
+        const maxN = headCount * 0.44;
+        const frac = n / maxN;
+        const a = n * goldenAngle;
+        const rad = Math.sqrt(frac) * 1.24;
+        const dome = Math.cos(frac * Math.PI * 0.48) * 0.32;
         fx = Math.cos(a) * rad;
         fz = Math.sin(a) * rad;
-        fy = 1.05 + Math.cos(st * Math.PI * 0.5) * 0.22;
-        color = lerp3(c0, c2, st * 0.65);
-        unfurl = 0.85;
+        fy = 1.02 + dome;
+        // Matte dark-amber center grading into golden pollen ring
+        color = frac < 0.72 ? lerp3(c0, [0.58, 0.28, 0.04], frac / 0.72) : lerp3([0.65, 0.38, 0.05], c2, (frac - 0.72) / 0.28);
+        unfurl = 0.88;
       } else {
         const tier = i % 2;
-        const rayIdx = i % 34;
-        const baseA = (rayIdx / 34) * Math.PI * 2 + tier * 0.09;
+        const rayIdx = i % 36;
+        const baseA = (rayIdx / 36) * Math.PI * 2 + tier * (Math.PI / 36);
         const u = rand();
-        const v = (rand() - 0.5) * Math.sin(u * Math.PI) * 0.22;
-        const rad = 1.08 + u * (1.65 + tier * 0.2);
-        fx = Math.cos(baseA + v * 0.2) * rad;
-        fz = Math.sin(baseA + v * 0.2) * rad;
-        fy = 1.05 - Math.pow(u, 1.8) * (0.28 + tier * 0.15) + Math.sin(u * Math.PI) * 0.12;
-        color = lerp3(c2, c1, u);
-        unfurl = tier * 0.25 + (1 - u) * 0.4;
+        const taper = Math.sin(Math.pow(u, 0.75) * Math.PI);
+        const v = (rand() - 0.5) * 0.24 * taper;
+        const twist = Math.sin(u * Math.PI) * 0.09 * (tier === 0 ? 1 : -1);
+        const rad = 1.14 + u * (1.72 + tier * 0.22);
+        fx = Math.cos(baseA + v) * rad;
+        fz = Math.sin(baseA + v) * rad;
+        fy = 1.0 - Math.pow(u, 1.9) * (0.3 + tier * 0.16) + Math.sin(u * Math.PI) * 0.14 + twist;
+        color = lerp3([0.85, 0.48, 0.06], c2, Math.min(1, u * 0.9 + Math.abs(v) * 0.6));
+        unfurl = tier * 0.22 + (1 - u) * 0.42;
       }
     } else if (flowerType === 'lotus') {
+      // Botanical Lotus: upright pointed boat-shaped petals in alternating concentric whorls
       const tiers = 4;
       const tier = i % tiers;
-      const petalsInTier = 8 + tier * 3;
+      const petalsInTier = 8 + tier * 2;
       const pIdx = Math.floor(i / tiers) % petalsInTier;
-      const baseA = (pIdx / petalsInTier) * Math.PI * 2 + tier * 0.35;
+      const baseA = (pIdx / petalsInTier) * Math.PI * 2 + tier * (Math.PI / petalsInTier);
       const u = rand();
-      const width = Math.sin(u * Math.PI) * (0.34 - tier * 0.03);
-      const v = (rand() - 0.5) * 2 * width;
-      const openFactor = 0.28 + tier * 0.24;
-      const rad = 0.2 + u * (1.1 + tier * 0.45) * openFactor;
-      const height = 0.65 + Math.sin(u * Math.PI * 0.68) * (1.75 - tier * 0.22);
+      const boatWidth = Math.sin(Math.pow(u, 0.82) * Math.PI) * (0.36 - tier * 0.025);
+      const vRaw = (rand() - 0.5) * 2;
+      const v = vRaw * boatWidth;
+      const cupZ = (1 - Math.abs(vRaw)) * -0.14 * Math.sin(u * Math.PI);
+      const openFactor = 0.26 + tier * 0.24;
+      const rad = 0.18 + u * (1.2 + tier * 0.48) * openFactor + cupZ * 0.4;
+      const tipPoint = Math.pow(u, 1.15) * (1.92 - tier * 0.26);
 
       fx = Math.cos(baseA) * rad - Math.sin(baseA) * v;
       fz = Math.sin(baseA) * rad + Math.cos(baseA) * v;
-      fy = height;
-      color = tier < 2 ? lerp3(c0, c1, u) : lerp3(c1, c2, u);
+      fy = 0.58 + tipPoint + Math.sin(u * Math.PI) * 0.28;
+      color = lerp3(c0, c2, Math.min(1, Math.pow(u, 0.85) * 0.85 + Math.abs(vRaw) * 0.2));
       unfurl = 1 - tier / (tiers - 1);
     } else {
+      // Botanical Sakura: asymmetric woody twig clusters with distinct 5-petal notched blossoms + stamens
       const clusterCount = 7;
       const clusterIdx = i % clusterCount;
       const bt = (clusterIdx + 0.5) / clusterCount;
-      const cx = (bt - 0.5) * 5.8 + (clusterIdx % 2 === 0 ? 0.25 : -0.25);
+      const cx = (bt - 0.5) * 5.8 + (clusterIdx % 2 === 0 ? 0.28 : -0.24);
       const cy =
-        -1.45 +
-        Math.sin(bt * Math.PI * 0.85) * 2.1 +
-        (bt - 0.5) * 0.6 +
-        (clusterIdx % 2 === 0 ? 0.38 : -0.18);
-      const cz = Math.cos(bt * 3.1) * 0.65 + (clusterIdx % 2 === 0 ? 0.28 : -0.24);
+        -1.35 +
+        Math.sin(bt * Math.PI * 0.85) * 2.15 +
+        (bt - 0.5) * 0.62 +
+        (clusterIdx % 2 === 0 ? 0.36 : -0.2);
+      const cz = Math.cos(bt * 3.1) * 0.65 + (clusterIdx % 2 === 0 ? 0.26 : -0.22);
 
-      if (rand() < 0.14) {
+      if (rand() < 0.16) {
         const sa = rand() * Math.PI * 2;
-        const sr = rand() * 0.24;
+        const sr = rand() * 0.22;
         fx = cx + Math.cos(sa) * sr;
-        fy = cy + 0.12 + rand() * 0.14;
+        fy = cy + 0.14 + rand() * 0.16;
         fz = cz + Math.sin(sa) * sr;
-        color = c0;
+        color = lerp3(c0, [0.98, 0.85, 0.45], rand() * 0.5);
         unfurl = 0.9;
       } else {
         const petal = i % 5;
-        const pa = (petal / 5) * Math.PI * 2 + clusterIdx * 0.4;
-        const u = rand();
-        const notch = 1 - Math.exp(-Math.pow((rand() - 0.5) * 4, 2)) * 0.22;
-        const r = (0.14 + u * 0.72) * notch;
-        const spread = (rand() - 0.5) * Math.sin(u * Math.PI) * 0.48;
+        const pa = (petal / 5) * Math.PI * 2 + clusterIdx * 0.42;
+        const u = Math.sqrt(rand());
+        const v = (rand() - 0.5) * 2;
+        const notch = 1 - Math.exp(-Math.pow(v * 3.2, 2)) * 0.24 * Math.pow(u, 2.0);
+        const r = (0.12 + u * 0.78) * notch;
+        const spread = v * Math.sin(u * Math.PI * 0.92) * 0.42;
         fx = cx + Math.cos(pa + spread) * r;
         fz = cz + Math.sin(pa + spread) * r;
-        fy = cy + Math.sin(u * Math.PI * 0.6) * 0.22;
-        color = lerp3(c1, c2, u);
+        fy = cy + Math.sin(u * Math.PI * 0.62) * 0.24;
+        color = lerp3(c1, c2, u * 0.85 + Math.abs(v) * 0.15);
         unfurl = clusterIdx / clusterCount;
       }
     }
@@ -465,6 +500,7 @@ export default function BloomCanvas({
   const lastPhaseRef = useRef<BloomPhase | null>(null);
   const [hasPhotoLoaded, setHasPhotoLoaded] = useState(false);
   const [speakingLang, setSpeakingLang] = useState<string | null>(null);
+  const [webglError, setWebglError] = useState<string | null>(null);
 
   useEffect(() => {
     progressRef.current = progress;
@@ -519,6 +555,11 @@ export default function BloomCanvas({
     const container = containerRef.current;
     if (!container) return;
 
+    if (!detectWebGL()) {
+      setWebglError('WebGL is unavailable on this device. Switch to ASCII Studio for instant 60fps rendering.');
+      return;
+    }
+
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
     const isMobile = width < 768;
@@ -534,11 +575,22 @@ export default function BloomCanvas({
     const portraitBoost = width / height < 0.85 ? 2.2 : 0;
     camera.position.set(0, 1.4, 7.6 + portraitBoost);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isMobile,
-      powerPreference: 'high-performance',
-      preserveDrawingBuffer: true,
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isMobile,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: true,
+      });
+    } catch (err) {
+      setWebglError(
+        err instanceof Error
+          ? `WebGL failed to initialize: ${err.message}`
+          : 'WebGL failed to initialize. Switch to ASCII Studio.'
+      );
+      return;
+    }
+    setWebglError(null);
     renderer.setSize(width, height);
     renderer.setPixelRatio(activePixelRatio);
     renderer.domElement.style.touchAction = 'none';
@@ -1067,6 +1119,7 @@ export default function BloomCanvas({
 
     let rafId = 0;
     let lastTime = performance.now();
+    let lastUiSync = 0;
 
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
@@ -1089,7 +1142,11 @@ export default function BloomCanvas({
           next = 1;
         }
         progressRef.current = next;
-        onProgressChange?.(next);
+        // Throttle React state sync to ~15Hz so controls remain razor-responsive
+        if (now - lastUiSync > 66 || next >= 1) {
+          lastUiSync = now;
+          onProgressChange?.(next);
+        }
       }
 
       const p = progressRef.current;
@@ -1166,6 +1223,15 @@ export default function BloomCanvas({
       style={{ backgroundColor: themeMeta.bgHex }}
     >
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+      {webglError && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#050507]/95 p-6 text-center">
+          <div className="max-w-sm space-y-2 rounded-2xl border border-white/10 bg-[#0c0c10] p-5">
+            <p className="text-xs font-mono uppercase tracking-wider text-rose-300">WebGL Fallback</p>
+            <p className="text-xs text-white/70 leading-relaxed">{webglError}</p>
+          </div>
+        </div>
+      )}
 
       {/* Read Phase: Clickable Multilingual Spotlight Card (Web Speech voiceover) */}
       {showOverlays && currentPhase === 'read' && (

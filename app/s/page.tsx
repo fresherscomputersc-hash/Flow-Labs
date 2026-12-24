@@ -6,16 +6,12 @@ import { useSearchParams } from 'next/navigation';
 import { Camera, Flame, Lock, RotateCcw, Send, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { BloomAudioEngine } from '@/lib/bloom-audio';
+import AsciiBloomCanvas, { type FoleyEvent } from '@/components/bloom/AsciiBloomCanvas';
 import { FLOWERS, isAsciiStyle, type BloomShareRecord } from '@/lib/bloom-data';
 
 const BloomCanvas = dynamic(() => import('@/components/bloom/BloomCanvas'), {
   ssr: false,
   loading: () => <div className="w-full h-full bg-[#050507]" />,
-});
-
-const AsciiBloomCanvas = dynamic(() => import('@/components/bloom/AsciiBloomCanvas'), {
-  ssr: false,
-  loading: () => <div className="w-full h-full bg-[#050305]" />,
 });
 
 const REACTION_EMOJIS = ['❤️', '✨', '🥹', '🌸'] as const;
@@ -257,6 +253,14 @@ function RecipientExperienceInner() {
     return audioRef.current?.getEnergy() ?? 0;
   }, []);
 
+  const handleFoley = useCallback((event: FoleyEvent) => {
+    const engine = audioRef.current;
+    if (!engine) return;
+    if (event === 'paper_rustle') engine.playPaperRustle();
+    else if (event === 'seal_shatter') engine.playSealShatter();
+    else if (event === 'bloom_shimmer') engine.playBloomShimmer();
+  }, []);
+
   const handleCaptureReady = useCallback((fn: () => void) => {
     captureFnRef.current = fn;
   }, []);
@@ -400,6 +404,7 @@ function RecipientExperienceInner() {
           isPlaying={isPlaying}
           getAudioEnergy={getAudioEnergy}
           onCaptureReady={handleCaptureReady}
+          onFoley={handleFoley}
           onProgressChange={setProgress}
         />
       ) : (

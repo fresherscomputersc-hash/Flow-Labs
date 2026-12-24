@@ -1,5 +1,12 @@
 import type { AudioPreset } from './bloom-data';
 
+export interface AudioBands {
+  bass: number;
+  mid: number;
+  treble: number;
+  energy: number;
+}
+
 export class BloomAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -11,9 +18,17 @@ export class BloomAudioEngine {
   private customAudio: HTMLAudioElement | null = null;
   private voiceAudio: HTMLAudioElement | null = null;
   private activePreset: AudioPreset | null = null;
-  private energySmooth = 0;
+  private smoothBands: AudioBands = { bass: 0, mid: 0, treble: 0, energy: 0 };
 
   private ensureContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    }
+
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -21,7 +36,7 @@ export class BloomAudioEngine {
 
     const ctx = new AudioCtx();
     if (ctx.state === 'suspended') {
-      void ctx.resume();
+      void ctx.resume().catch(() => {});
     }
 
     const master = ctx.createGain();
@@ -29,8 +44,8 @@ export class BloomAudioEngine {
     master.gain.exponentialRampToValueAtTime(this.isMuted ? 0.0001 : 0.22, ctx.currentTime + 2.2);
 
     const analyser = ctx.createAnalyser();
-    analyser.fftSize = 128;
-    analyser.smoothingTimeConstant = 0.85;
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.84;
     master.connect(analyser);
     analyser.connect(ctx.destination);
 
@@ -140,24 +155,6 @@ export class BloomAudioEngine {
     this.customAudio = audio;
   }
 
-  public getEnergy(): number {
-    if (this.isMuted || !this.analyser || !this.freqData) {
-      this.energySmooth *= 0.9;
-      return this.energySmooth;
-    }
-    this.analyser.getByteFrequencyData(this.freqData);
-    // Focus on warm low/mid bins for organic petal pulse
-    const bins = Math.min(20, this.freqData.length);
-    let sum = 0;
-    for (let i = 0; i < bins; i++) {
-      sum += this.freqData[i];
-    }
-    const raw = sum / (bins * 255);
-    const boosted = Math.min(1, raw * 2.1);
-    this.energySmooth += (boosted - this.energySmooth) * 0.14;
-    return this.energySmooth;
-  }
-
   public playVoiceNote(url: string) {
     if (this.voiceAudio) {
       this.voiceAudio.pause();
@@ -169,16 +166,16 @@ export class BloomAudioEngine {
       if (this.ctx && this.masterGain) {
         const now = this.ctx.currentTime;
         this.masterGain.gain.cancelScheduledValues(now);
-        this.masterGain.gain.setTargetAtTime(active ? 0.06 : 0.22, now, 0.3);
+        this.masterGain.gain.setTargetAtTime(active ? 0.055 : 0.22, now, 0.28);
       }
       if (this.customAudio) {
-        this.customAudio.volume = active ? 0.2 : 0.7;
+        this.customAudio.volume = active ? 0.18 : 0.7;
       }
     };
 
     const audio = new Audio(url);
     audio.crossOrigin = 'anonymous';
-    audio.volume = this.isMuted ? 0 : 0.95;
+    audio.volume = this.isMuted ? 0 : 0.96;
     audio.onplay = () => duck(true);
     audio.onended = () => {
       duck(false);
@@ -191,6 +188,108 @@ export class BloomAudioEngine {
     });
   }
 
+  // Procedural micro-foley SFX (muted automatically when user mutes)
+  public playPaperRustle() {
+    if (this.isMuted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state !== 'running') return;
+    const len = Math.floor(ctx.sampleRate * 0.28);
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1400, ctx.currentTime);
+    filter.frequency.exponentialRampToValueAtTime(3200, ctx.currentTime + 0.24);
+    filter.Q.value = 1.6;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.07, ctx.currentTime + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.28);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start();
+  }
+
+  public playSealShatter() {
+    if (this.isMuted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    [880, 1318.5, 1760, 2093].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.035);
+      gain.gain.setValueAtTime(0.0001, now + i * 0.035);
+      gain.gain.exponentialRampToValueAtTime(0.045, now + i * 0.035 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.035 + 0.9);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.035);
+      osc.stop(now + i * 0.035 + 0.95);
+    });
+  }
+
+  public playBloomShimmer() {
+    if (this.isMuted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    [392, 493.88, 587.33, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.09);
+      gain.gain.setValueAtTime(0.0001, now + i * 0.09);
+      gain.gain.exponentialRampToValueAtTime(0.035, now + i * 0.09 + 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.09 + 1.8);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.09);
+      osc.stop(now + i * 0.09 + 1.85);
+    });
+  }
+
+  public getBands(): AudioBands {
+    if (this.isMuted || !this.analyser || !this.freqData) {
+      this.smoothBands.bass *= 0.9;
+      this.smoothBands.mid *= 0.9;
+      this.smoothBands.treble *= 0.9;
+      this.smoothBands.energy *= 0.9;
+      return this.smoothBands;
+    }
+
+    this.analyser.getByteFrequencyData(this.freqData);
+    const n = this.freqData.length;
+    const avg = (from: number, to: number) => {
+      let sum = 0;
+      const count = Math.max(1, to - from);
+      for (let i = from; i < Math.min(to, n); i++) sum += this.freqData![i];
+      return Math.min(1, (sum / (count * 255)) * 2.1);
+    };
+
+    const bass = avg(0, 8);
+    const mid = avg(8, 28);
+    const treble = avg(28, Math.min(64, n));
+    const energy = bass * 0.5 + mid * 0.35 + treble * 0.15;
+
+    this.smoothBands.bass += (bass - this.smoothBands.bass) * 0.16;
+    this.smoothBands.mid += (mid - this.smoothBands.mid) * 0.16;
+    this.smoothBands.treble += (treble - this.smoothBands.treble) * 0.16;
+    this.smoothBands.energy += (energy - this.smoothBands.energy) * 0.14;
+    return this.smoothBands;
+  }
+
+  public getEnergy(): number {
+    return this.getBands().energy;
+  }
+
   public setMuted(muted: boolean) {
     this.isMuted = muted;
     if (this.customAudio) {
@@ -200,7 +299,7 @@ export class BloomAudioEngine {
       }
     }
     if (this.voiceAudio) {
-      this.voiceAudio.volume = muted ? 0 : 0.95;
+      this.voiceAudio.volume = muted ? 0 : 0.96;
     }
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
@@ -216,7 +315,7 @@ export class BloomAudioEngine {
   public stop() {
     this.timers.forEach((id) => window.clearInterval(id));
     this.timers = [];
-    this.energySmooth = 0;
+    this.smoothBands = { bass: 0, mid: 0, treble: 0, energy: 0 };
     if (this.customAudio) {
       this.customAudio.pause();
       this.customAudio.src = '';

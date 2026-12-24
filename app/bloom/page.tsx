@@ -46,6 +46,7 @@ import {
   type MessageType,
 } from '@/lib/bloom-data';
 import { BloomAudioEngine } from '@/lib/bloom-audio';
+import AsciiBloomCanvas, { type AsciiCanvasMetrics, type FoleyEvent } from '@/components/bloom/AsciiBloomCanvas';
 import VoiceRecorder from '@/components/bloom/VoiceRecorder';
 import GiftCardModal from '@/components/bloom/GiftCardModal';
 
@@ -53,16 +54,7 @@ const BloomCanvas = dynamic(() => import('@/components/bloom/BloomCanvas'), {
   ssr: false,
   loading: () => (
     <div className="w-full h-full flex items-center justify-center bg-[#050507] text-xs font-mono text-white/40">
-      Initializing WebGL Bloom Engine...
-    </div>
-  ),
-});
-
-const AsciiBloomCanvas = dynamic(() => import('@/components/bloom/AsciiBloomCanvas'), {
-  ssr: false,
-  loading: () => (
-    <div className="w-full h-full flex items-center justify-center bg-[#050305] text-xs font-mono text-white/40">
-      Initializing ASCII Studio...
+      Loading 3D WebGL scene...
     </div>
   ),
 });
@@ -70,8 +62,10 @@ const AsciiBloomCanvas = dynamic(() => import('@/components/bloom/AsciiBloomCanv
 export default function BloomStudioPage() {
   const [flowerType, setFlowerType] = useState<FlowerType>('rose');
   const [messageType, setMessageType] = useState<MessageType>('love');
-  const [animationStyle, setAnimationStyle] = useState<AnimationStyle>('typographic');
+  const [animationStyle, setAnimationStyle] = useState<AnimationStyle>('ascii_heart');
   const [theme, setTheme] = useState<BloomTheme>('default');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [metrics, setMetrics] = useState<AsciiCanvasMetrics>({ fps: 60, particles: 0, cols: 0, rows: 0 });
   const [recipientName, setRecipientName] = useState('');
   const [senderName, setSenderName] = useState('');
   const [customNote, setCustomNote] = useState('');
@@ -166,6 +160,14 @@ export default function BloomStudioPage() {
 
   const getAudioEnergy = useCallback(() => {
     return audioEngineRef.current?.getEnergy() ?? 0;
+  }, []);
+
+  const handleFoley = useCallback((event: FoleyEvent) => {
+    const engine = audioEngineRef.current;
+    if (!engine) return;
+    if (event === 'paper_rustle') engine.playPaperRustle();
+    else if (event === 'seal_shatter') engine.playSealShatter();
+    else if (event === 'bloom_shimmer') engine.playBloomShimmer();
   }, []);
 
   const toggleAudioPreview = () => {
@@ -427,6 +429,8 @@ export default function BloomStudioPage() {
             isPlaying={isPlaying}
             getAudioEnergy={getAudioEnergy}
             onProgressChange={setProgress}
+            onFoley={handleFoley}
+            onMetrics={setMetrics}
             onLog={appendLog}
           />
         ) : (
@@ -454,8 +458,8 @@ export default function BloomStudioPage() {
           <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/10 bg-[#0c0c10]/80 backdrop-blur-md px-3 py-1.5">
             <Sparkles className="w-3.5 h-3.5 text-rose-400 shrink-0" />
             <span className="text-[11px] sm:text-xs font-mono tracking-wider text-white/90">BLOOM</span>
-            <span className="hidden sm:inline text-[11px] font-mono text-white/40">
-              {presetMeta.phrases.length} langs · 4,200 glyphs
+            <span className="hidden sm:inline text-[11px] font-mono text-white/45">
+              {presetMeta.phrases.length} langs · {metrics.particles ? `${metrics.particles.toLocaleString()} pts` : '60 fps'}
             </span>
           </div>
 
@@ -490,12 +494,29 @@ export default function BloomStudioPage() {
         {/* Bottom HUD: Playback Scrubber + Mini Terminal */}
         <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 right-3 sm:bottom-4 sm:left-4 sm:right-4 z-20 flex flex-col gap-2 pointer-events-none">
           {terminalOpen && (
-            <div className="pointer-events-auto max-w-md rounded-xl border border-white/10 bg-[#0a0a0d]/85 backdrop-blur-md p-3 font-mono text-[11px] text-emerald-300/85 shadow-xl">
-              {logs.map((line, i) => (
-                <div key={i} className="truncate leading-relaxed">
-                  {line}
+            <div className="pointer-events-auto max-w-lg rounded-xl border border-white/10 bg-[#0a0a0d]/88 backdrop-blur-md p-3 font-mono text-[11px] shadow-xl space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] text-white/45 border-b border-white/10 pb-1.5">
+                <span>~/flow-labs $ bloom --mode {animationStyle}</span>
+                <span className="text-emerald-300/90">
+                  {metrics.fps} fps · {metrics.particles || 0} pts
+                </span>
+              </div>
+              <div className="space-y-0.5 text-emerald-300/80">
+                <div className="truncate">
+                  <span className="text-white/35 mr-2">01</span>
+                  phase: <span className="text-white">{currentPhase}</span> ({Math.round(progress * 100)}%)
                 </div>
-              ))}
+                <div className="truncate">
+                  <span className="text-white/35 mr-2">02</span>
+                  theme: {BLOOM_THEMES[theme].name.toLowerCase()} · langs: {presetMeta.phrases.length}
+                </div>
+                {logs.slice(-2).map((line, i) => (
+                  <div key={i} className="truncate text-white/50">
+                    <span className="text-white/25 mr-2">0{i + 3}</span>
+                    {line}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -579,19 +600,23 @@ export default function BloomStudioPage() {
             </div>
           )}
 
-          {/* 1. Experience Style / Mode (3D WebGL + ASCII Studio Addons) */}
+          {/* 1. Style (ASCII Studio + 3D WebGL) */}
           <div className="space-y-2.5">
             <label className="block text-[11px] font-mono uppercase tracking-[0.18em] text-white/50">
-              1 · Experience Style
+              1 · Style
             </label>
 
             <div className="space-y-2">
               <p className="text-[10px] font-mono uppercase tracking-wider text-rose-300/80">
-                ASCII Studio · New
+                ASCII Studio · Instant 60fps
               </p>
               <div className="grid grid-cols-3 gap-1.5">
                 {STYLE_OPTIONS.filter((s) => s.group === 'ascii').map((style) => {
                   const active = animationStyle === style.id;
+                  const dynamicHint =
+                    style.id === 'ascii_heart'
+                      ? `Heart + ${presetMeta.phrases.length} langs`
+                      : style.hint;
                   return (
                     <button
                       key={style.id}
@@ -603,12 +628,14 @@ export default function BloomStudioPage() {
                       }}
                       className={`text-left rounded-xl border px-2 py-2 transition ${
                         active
-                          ? 'border-rose-400/60 bg-rose-500/15 text-white'
-                          : 'border-white/10 bg-white/[0.02] text-white/65 hover:border-white/25 hover:text-white'
+                          ? 'border-white/60 bg-white text-[#050507] shadow-[0_0_20px_rgba(255,255,255,0.12)]'
+                          : 'border-white/10 bg-white/[0.02] text-white/70 hover:border-white/25 hover:text-white'
                       }`}
                     >
-                      <p className="text-[11px] font-medium truncate">{style.label}</p>
-                      <p className="text-[9px] text-white/40 truncate mt-0.5">{style.hint}</p>
+                      <p className="text-[11px] font-semibold truncate">{style.label}</p>
+                      <p className={`text-[9px] truncate mt-0.5 ${active ? 'text-[#050507]/65' : 'text-white/40'}`}>
+                        {dynamicHint}
+                      </p>
                     </button>
                   );
                 })}
@@ -631,8 +658,8 @@ export default function BloomStudioPage() {
                       }}
                       className={`py-2 rounded-xl border text-xs font-medium transition ${
                         active
-                          ? 'border-white/45 bg-white text-[#050507]'
-                          : 'border-white/10 bg-white/[0.02] text-white/60 hover:text-white'
+                          ? 'border-white/60 bg-white text-[#050507] shadow-[0_0_20px_rgba(255,255,255,0.12)]'
+                          : 'border-white/10 bg-white/[0.02] text-white/65 hover:border-white/25 hover:text-white'
                       }`}
                     >
                       {style.label}
@@ -643,12 +670,13 @@ export default function BloomStudioPage() {
             </div>
           </div>
 
-          {/* 2. Flower Selector (only for 3D WebGL modes) */}
-          {!isAsciiStyle(animationStyle) && (
-            <div>
-              <label className="block text-[11px] font-mono uppercase tracking-[0.18em] text-white/50 mb-2">
-                Flower Species
-              </label>
+          {/* 2. Flower & Message */}
+          <div className="space-y-3">
+            <label className="block text-[11px] font-mono uppercase tracking-[0.18em] text-white/50">
+              {!isAsciiStyle(animationStyle) ? '2 · Flower & Message' : '2 · Message'}
+            </label>
+
+            {!isAsciiStyle(animationStyle) && (
               <div className="grid grid-cols-2 gap-2">
                 {(Object.keys(FLOWERS) as FlowerType[]).map((key) => {
                   const f = FLOWERS[key];
@@ -659,31 +687,27 @@ export default function BloomStudioPage() {
                       onClick={() => setFlowerType(key)}
                       className={`text-left rounded-xl border p-2.5 transition ${
                         selected
-                          ? 'border-white/40 bg-white/10'
-                          : 'border-white/8 bg-white/[0.02] hover:border-white/20'
+                          ? 'border-white/60 bg-white text-[#050507]'
+                          : 'border-white/8 bg-white/[0.02] text-white hover:border-white/25'
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-white">{f.name}</span>
+                        <span className="text-xs font-semibold">{f.name}</span>
                         <span
-                          className="w-2.5 h-2.5 rounded-full"
+                          className="w-2.5 h-2.5 rounded-full ring-1 ring-black/20"
                           style={{ backgroundColor: f.accent }}
                         />
                       </div>
-                      <p className="text-[11px] text-white/45 mt-0.5 truncate">{f.subtitle}</p>
+                      <p className={`text-[10px] mt-0.5 truncate ${selected ? 'text-[#050507]/65' : 'text-white/45'}`}>
+                        {f.subtitle}
+                      </p>
                     </button>
                   );
                 })}
               </div>
-            </div>
-          )}
+            )}
 
-          {/* 3. Message Preset */}
-          <div>
-            <label className="block text-[11px] font-mono uppercase tracking-[0.18em] text-white/50 mb-2">
-              2 · Multilingual Message
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-1.5">
               {(Object.keys(MESSAGE_PRESETS) as MessageType[]).map((key) => {
                 const m = MESSAGE_PRESETS[key];
                 const selected = messageType === key;
@@ -693,8 +717,8 @@ export default function BloomStudioPage() {
                     onClick={() => setMessageType(key)}
                     className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
                       selected
-                        ? 'border-rose-400/60 bg-rose-500/15 text-rose-200'
-                        : 'border-white/8 bg-white/[0.02] text-white/70 hover:text-white'
+                        ? 'border-white/60 bg-white text-[#050507]'
+                        : 'border-white/8 bg-white/[0.02] text-white/70 hover:border-white/25 hover:text-white'
                     }`}
                   >
                     {m.shortLabel}
@@ -704,10 +728,10 @@ export default function BloomStudioPage() {
             </div>
           </div>
 
-          {/* 3b. Mood Theme */}
+          {/* 3. Mood Theme */}
           <div>
             <label className="block text-[11px] font-mono uppercase tracking-[0.18em] text-white/50 mb-2">
-              Mood & Color Theme
+              3 · Mood Theme
             </label>
             <div className="grid grid-cols-5 gap-1.5">
               {(Object.keys(BLOOM_THEMES) as BloomTheme[]).map((key) => {
@@ -776,26 +800,27 @@ export default function BloomStudioPage() {
             </div>
           </div>
 
-          {/* 5. Photo-to-Pixel Morph */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-[11px] font-mono uppercase tracking-[0.18em] text-white/50">
-                {animationStyle === 'ascii_portrait'
-                  ? '5 · Portrait / Eyes Photo'
-                  : '5 · Finale Pixel Photo (Optional)'}
-              </label>
-              {photoPreviewUrl && animationStyle !== 'ascii_portrait' && (
-                <button
-                  onClick={() => {
-                    setProgress(0.95);
-                    setIsPlaying(false);
-                  }}
-                  className="text-[11px] font-mono text-rose-300 hover:underline"
-                >
-                  Preview Morph
-                </button>
-              )}
-            </div>
+          {/* 5. Photo & Audio */}
+          <div className="space-y-4">
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <label className="text-[11px] font-mono uppercase tracking-[0.18em] text-white/50">
+                  {animationStyle === 'ascii_portrait'
+                    ? '5 · Photo & Audio (Eyes / Portrait)'
+                    : '5 · Photo & Audio (Optional)'}
+                </label>
+                {photoPreviewUrl && animationStyle !== 'ascii_portrait' && (
+                  <button
+                    onClick={() => {
+                      setProgress(0.95);
+                      setIsPlaying(false);
+                    }}
+                    className="text-[11px] font-mono text-rose-300 hover:underline"
+                  >
+                    Preview Morph
+                  </button>
+                )}
+              </div>
             {photoPreviewUrl ? (
               <div className="flex items-center justify-between rounded-xl border border-white/15 bg-white/[0.04] p-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -874,11 +899,7 @@ export default function BloomStudioPage() {
             )}
           </div>
 
-          {/* 6. Music */}
-          <div>
-            <label className="block text-[11px] font-mono uppercase tracking-[0.18em] text-white/50 mb-2">
-              6 · Ambient Audio
-            </label>
+            {/* Audio inside Section 5 */}
             {audioPreviewUrl ? (
               <div className="flex items-center justify-between rounded-xl border border-white/15 bg-white/[0.04] p-2.5">
                 <div className="flex items-center gap-2 min-w-0">
@@ -901,8 +922,8 @@ export default function BloomStudioPage() {
                       onClick={() => setAudioPreset(ap.id)}
                       className={`rounded-xl border px-2 py-2 text-[11px] font-medium transition ${
                         audioPreset === ap.id
-                          ? 'border-white/35 bg-white/10 text-white'
-                          : 'border-white/8 bg-white/[0.02] text-white/55 hover:text-white'
+                          ? 'border-white/60 bg-white text-[#050507]'
+                          : 'border-white/8 bg-white/[0.02] text-white/60 hover:text-white'
                       }`}
                     >
                       {ap.name}
@@ -911,7 +932,7 @@ export default function BloomStudioPage() {
                 </div>
                 <label className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.02] hover:border-white/25 py-2 text-[11px] text-white/55 cursor-pointer transition">
                   <Upload className="w-3.5 h-3.5" />
-                  <span>Or upload custom .mp3 / .wav / .m4a (10 MB)</span>
+                  <span>Upload custom .mp3 / .wav / .m4a (10 MB)</span>
                   <input
                     type="file"
                     accept="audio/mpeg,audio/wav,audio/mp4,.mp3,.wav,.m4a"
@@ -933,74 +954,131 @@ export default function BloomStudioPage() {
             )}
           </div>
 
-          {/* 7. Link Expiry & Privacy Controls */}
-          <div className="space-y-3">
-            <div>
-              <label className="block text-[11px] font-mono uppercase tracking-[0.18em] text-white/50 mb-2">
-                7 · Auto-Delete After
-              </label>
-              <div className="grid grid-cols-3 gap-1.5">
-                {EXPIRY_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    onClick={() => setExpiryOption(opt.id)}
-                    className={`rounded-xl border px-2 py-2 text-[11px] font-medium transition ${
-                      expiryOption === opt.id
-                        ? 'border-white/35 bg-white/10 text-white'
-                        : 'border-white/8 bg-white/[0.02] text-white/55 hover:text-white'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+          {/* Closed Advanced Options Accordion */}
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen((v) => !v)}
+              className="w-full flex items-center justify-between px-3.5 py-2.5 text-[11px] font-mono uppercase tracking-[0.16em] text-white/65 hover:text-white transition"
+            >
+              <span>Advanced Options</span>
+              {advancedOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
 
-            <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.02] p-3">
-              <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.16em] text-white/50">
-                <Lock className="w-3 h-3" />
-                <span>Optional Lock & Capsule</span>
+            {advancedOpen && (
+              <div className="px-3.5 pb-3.5 pt-1 space-y-3 border-t border-white/8">
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-[0.16em] text-white/45 mb-1.5">
+                    Auto-Delete After (3 Days Max)
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {EXPIRY_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setExpiryOption(opt.id)}
+                        className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
+                          expiryOption === opt.id
+                            ? 'border-white/60 bg-white text-[#050507]'
+                            : 'border-white/8 bg-[#050507] text-white/60 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.16em] text-white/45">
+                    <Lock className="w-3 h-3" />
+                    <span>PIN / Date Lock & Scheduled Unlock</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      placeholder="PIN (e.g. 1402)"
+                      maxLength={12}
+                      value={pinCode}
+                      onChange={(e) => setPinCode(e.target.value)}
+                      className="rounded-lg border border-white/10 bg-[#050507] px-2.5 py-1.5 text-base sm:text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-white/30"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Hint (optional)"
+                      maxLength={80}
+                      value={pinHint}
+                      onChange={(e) => setPinHint(e.target.value)}
+                      className="rounded-lg border border-white/10 bg-[#050507] px-2.5 py-1.5 text-base sm:text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-white/30"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-3.5 h-3.5 text-white/40 shrink-0" />
+                    <input
+                      type="datetime-local"
+                      value={revealAt}
+                      onChange={(e) => setRevealAt(e.target.value)}
+                      style={{ colorScheme: 'dark' }}
+                      className="flex-1 rounded-lg border border-white/10 bg-[#050507] px-2.5 py-1.5 text-[11px] text-white/85 focus:outline-none focus:border-white/30"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={burnAfterRead}
+                    onClick={() => setBurnAfterRead((v) => !v)}
+                    className="w-full flex items-center justify-between pt-1 text-left"
+                  >
+                    <span className="flex items-center gap-1.5 text-[11px] text-white/75">
+                      <Flame className="w-3.5 h-3.5 text-amber-400" />
+                      Burn after reading (one-time bloom)
+                    </span>
+                    <span
+                      className={`w-4 h-4 rounded border flex items-center justify-center transition ${
+                        burnAfterRead
+                          ? 'border-rose-400 bg-rose-500/30 text-rose-200'
+                          : 'border-white/20 bg-[#050507]'
+                      }`}
+                    >
+                      {burnAfterRead && <Check className="w-3 h-3" />}
+                    </span>
+                  </button>
+                </div>
+
+                {!gardenContext && (
+                  <div className="pt-2 border-t border-white/8">
+                    {createdGardenSlug ? (
+                      <div className="rounded-lg border border-white/15 bg-[#050507] p-2.5 space-y-1 text-[11px] font-mono">
+                        <p className="text-white/85">Group Garden Created!</p>
+                        <a
+                          href={`/g/${createdGardenSlug}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block text-emerald-300 hover:underline truncate"
+                        >
+                          View: /g/{createdGardenSlug}
+                        </a>
+                        <a
+                          href={`/bloom?garden=${createdGardenSlug}`}
+                          className="block text-white/60 hover:text-white truncate"
+                        >
+                          Invite: /bloom?garden={createdGardenSlug}
+                        </a>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleCreateGarden()}
+                        disabled={creatingGarden}
+                        className="w-full rounded-lg border border-white/12 bg-[#050507] hover:bg-white/[0.06] disabled:opacity-50 py-2 text-[11px] font-mono text-white/75 hover:text-white transition"
+                      >
+                        {creatingGarden ? 'Creating Garden...' : 'Start a Group Bouquet Garden →'}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  placeholder="PIN / Date (e.g. 1402)"
-                  maxLength={12}
-                  value={pinCode}
-                  onChange={(e) => setPinCode(e.target.value)}
-                  className="rounded-lg border border-white/10 bg-[#050507] px-2.5 py-1.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-white/30"
-                />
-                <input
-                  type="text"
-                  placeholder="Hint (optional)"
-                  maxLength={80}
-                  value={pinHint}
-                  onChange={(e) => setPinHint(e.target.value)}
-                  className="rounded-lg border border-white/10 bg-[#050507] px-2.5 py-1.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-white/30"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <Clock className="w-3.5 h-3.5 text-white/40 shrink-0" />
-                <input
-                  type="datetime-local"
-                  value={revealAt}
-                  onChange={(e) => setRevealAt(e.target.value)}
-                  className="flex-1 rounded-lg border border-white/10 bg-[#050507] px-2.5 py-1.5 text-[11px] text-white/80 focus:outline-none focus:border-white/30"
-                />
-              </div>
-              <label className="flex items-center justify-between pt-1 cursor-pointer">
-                <span className="flex items-center gap-1.5 text-[11px] text-white/70">
-                  <Flame className="w-3.5 h-3.5 text-amber-400" />
-                  Burn after reading (one-time bloom)
-                </span>
-                <input
-                  type="checkbox"
-                  checked={burnAfterRead}
-                  onChange={(e) => setBurnAfterRead(e.target.checked)}
-                  className="accent-rose-400"
-                />
-              </label>
-            </div>
+            )}
           </div>
 
           {shareError && (
@@ -1009,15 +1087,15 @@ export default function BloomStudioPage() {
             </div>
           )}
 
-          {/* Generate Share Link */}
-          <div className="pt-1 space-y-3">
+          {/* Sticky Pinned Primary CTA */}
+          <div className="sticky bottom-0 -mx-4 sm:-mx-5 px-4 sm:px-5 pt-3 pb-2 bg-[#0a0a0e]/95 backdrop-blur-xl border-t border-white/10 space-y-2.5 z-10">
             <button
               onClick={handleGenerateLink}
               disabled={isGenerating}
-              className="w-full rounded-xl bg-white text-[#050507] hover:bg-white/90 disabled:opacity-50 font-semibold text-xs py-3 px-4 transition flex items-center justify-center gap-2"
+              className="w-full rounded-xl bg-white text-[#050507] hover:bg-white/90 disabled:opacity-50 font-semibold text-xs py-3 px-4 transition flex items-center justify-center gap-2 shadow-lg"
             >
               <Sparkles className="w-4 h-4" />
-              {isGenerating ? 'Packaging 3D Bloom...' : 'Generate Share Link'}
+              {isGenerating ? 'Packaging Bloom...' : 'Generate Share Link'}
             </button>
 
             {generatedSlug && (
@@ -1080,39 +1158,6 @@ export default function BloomStudioPage() {
                   >
                     View Group Bouquet Garden →
                   </a>
-                )}
-              </div>
-            )}
-
-            {!gardenContext && (
-              <div className="pt-1 border-t border-white/8">
-                {createdGardenSlug ? (
-                  <div className="rounded-xl border border-white/15 bg-white/[0.03] p-3 space-y-1.5 text-[11px] font-mono">
-                    <p className="text-white/85">Group Garden Created!</p>
-                    <a
-                      href={`/g/${createdGardenSlug}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block text-emerald-300 hover:underline truncate"
-                    >
-                      View: /g/{createdGardenSlug}
-                    </a>
-                    <a
-                      href={`/bloom?garden=${createdGardenSlug}`}
-                      className="block text-white/60 hover:text-white truncate"
-                    >
-                      Invite link: /bloom?garden={createdGardenSlug}
-                    </a>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void handleCreateGarden()}
-                    disabled={creatingGarden}
-                    className="w-full rounded-xl border border-white/12 bg-white/[0.03] hover:bg-white/[0.08] disabled:opacity-50 py-2 text-[11px] font-mono text-white/75 hover:text-white transition"
-                  >
-                    {creatingGarden ? 'Creating Garden...' : 'Start a Group Bouquet Garden →'}
-                  </button>
                 )}
               </div>
             )}

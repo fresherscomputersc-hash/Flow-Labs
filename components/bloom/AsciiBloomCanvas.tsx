@@ -12,6 +12,15 @@ import {
   type MessageType,
 } from '@/lib/bloom-data';
 
+export type FoleyEvent = 'paper_rustle' | 'seal_shatter' | 'bloom_shimmer';
+
+export interface AsciiCanvasMetrics {
+  fps: number;
+  particles: number;
+  cols: number;
+  rows: number;
+}
+
 export interface AsciiBloomCanvasProps {
   mode: AsciiMode;
   messageType: MessageType;
@@ -26,13 +35,16 @@ export interface AsciiBloomCanvasProps {
   onCaptureReady?: (captureFn: () => void) => void;
   onProgressChange?: (next: number) => void;
   onPhaseChange?: (phase: BloomPhase) => void;
+  onFoley?: (event: FoleyEvent) => void;
+  onMetrics?: (metrics: AsciiCanvasMetrics) => void;
   onLog?: (line: string) => void;
   className?: string;
 }
 
-const RAMP = ' .:-=+*#%WBM@';
+const RAMP_RICH = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
 const RAMP_SOFT = ' .,:-~=+*x?%#&BWM@';
-const CELL_ASPECT = 1.85; // monospace char height / width
+const CELL_ASPECT_ART = 1.65;
+const CELL_ASPECT_PORTRAIT = 1.12; // tight-packed portrait grid, zero dead black gutters
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -54,7 +66,11 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-function mixRgb(a: [number, number, number], b: [number, number, number], t: number): [number, number, number] {
+function mixRgb(
+  a: [number, number, number],
+  b: [number, number, number],
+  t: number
+): [number, number, number] {
   const k = clamp01(t);
   return [
     Math.round(a[0] + (b[0] - a[0]) * k),
@@ -75,11 +91,11 @@ function heartbeatPulse(timeSec: number, bpm = 72): number {
   const period = 60 / bpm;
   const phase = (timeSec % period) / period;
   const beat1 = Math.exp(-Math.pow((phase - 0.12) / 0.055, 2));
-  const beat2 = 0.65 * Math.exp(-Math.pow((phase - 0.30) / 0.06, 2));
+  const beat2 = 0.65 * Math.exp(-Math.pow((phase - 0.3) / 0.06, 2));
   return clamp01(beat1 + beat2);
 }
 
-function rasterizeTextMask(lines: string[], cols: number, rows: number, scale = 0.85): Float32Array {
+function rasterizeTextMask(lines: string[], cols: number, rows: number, scale = 0.86): Float32Array {
   const canvas = document.createElement('canvas');
   canvas.width = cols;
   canvas.height = rows;
@@ -94,15 +110,14 @@ function rasterizeTextMask(lines: string[], cols: number, rows: number, scale = 
 
   const lineCount = lines.length;
   const maxLineLen = Math.max(...lines.map((l) => l.length), 1);
-  // Adjust font size for stretched monospace cell aspect so rendered text looks balanced
   const fontByWidth = (cols * scale) / (maxLineLen * 0.62);
-  const fontByHeight = (rows * 0.66) / Math.max(lineCount, 1);
+  const fontByHeight = (rows * 0.68) / Math.max(lineCount, 1);
   const fontSize = Math.max(4, Math.min(fontByWidth, fontByHeight));
   ctx.font = `900 ${fontSize}px "Inter", "Arial Black", system-ui, sans-serif`;
 
   ctx.save();
   ctx.translate(cols / 2, rows / 2);
-  ctx.scale(1, 1 / (CELL_ASPECT * 0.68));
+  ctx.scale(1, 1 / (CELL_ASPECT_ART * 0.68));
   const gap = fontSize * 1.18;
   lines.forEach((line, idx) => {
     const y = (idx - (lineCount - 1) / 2) * gap;
@@ -134,81 +149,88 @@ interface ParticlePair {
   extra: boolean;
 }
 
+interface Shockwave {
+  x: number;
+  y: number;
+  born: number;
+}
+
 interface PortraitGrid {
   cols: number;
   rows: number;
   lum: Float32Array;
+  edge: Float32Array;
   rgb: Uint8Array;
 }
 
 function buildProceduralEyesGrid(cols: number, rows: number): PortraitGrid {
   const lum = new Float32Array(cols * rows);
+  const edge = new Float32Array(cols * rows);
   const rgb = new Uint8Array(cols * rows * 3);
 
   for (let r = 0; r < rows; r++) {
-    const ny = (r / Math.max(1, rows - 1)) * 2 - 1; // -1 top, +1 bottom
+    const ny = (r / Math.max(1, rows - 1)) * 2 - 1;
     for (let c = 0; c < cols; c++) {
-      const nx = (c / Math.max(1, cols - 1)) * 2 - 1; // -1 left, +1 right
+      const nx = (c / Math.max(1, cols - 1)) * 2 - 1;
       const idx = r * cols + c;
 
-      // Base soft face shading around eyes
-      let v = 0.08 * Math.exp(-(ny * ny * 3.0 + nx * nx * 0.9));
-
-      // Two symmetrical eyes at x = +/- 0.44
+      let v = 0.08 * Math.exp(-(ny * ny * 3.0 + nx * nx * 0.85));
       for (const side of [-1, 1]) {
         const ex = (nx - side * 0.42) / 0.30;
-        const ey = (ny - 0.06) / 0.24;
+        const ey = (ny - 0.04) / 0.24;
 
         // Brow arch
         const browY = -0.34 + 0.14 * ex * ex + side * 0.04 * ex;
-        const brow = Math.exp(-Math.pow((ey + 0.45 - browY * 1.4) / 0.22, 2)) * Math.exp(-Math.pow(ex / 1.15, 2));
-        v += brow * 0.26;
+        const brow =
+          Math.exp(-Math.pow((ey + 0.45 - browY * 1.4) / 0.18, 2)) *
+          Math.exp(-Math.pow(ex / 1.15, 2));
+        v += brow * 0.28;
 
-        // Almond eyelid opening
+        // Almond eyelids
         const upperLid = 0.56 * (1 - ex * ex);
         const lowerLid = -0.44 * (1 - ex * ex);
         if (Math.abs(ex) < 1.0 && ey < upperLid && ey > lowerLid) {
-          // Sclera sheen
-          const irisDist = Math.hypot(ex * 1.05, (ey - 0.02) * 1.25);
+          const irisDist = Math.hypot(ex * 1.06, (ey - 0.02) * 1.25);
           if (irisDist < 0.42) {
-            // Iris rim + catchlight
-            const ring = Math.exp(-Math.pow((irisDist - 0.34) / 0.09, 2));
-            const catchlight = Math.exp(-Math.pow(Math.hypot(ex + 0.11, ey - 0.14) / 0.08, 2));
-            v = Math.max(v, 0.22 + ring * 0.45 + catchlight * 0.92);
-            if (irisDist < 0.17) v = Math.max(0.05, catchlight * 0.95);
+            const ring = Math.exp(-Math.pow((irisDist - 0.34) / 0.08, 2));
+            const catchlight = Math.exp(-Math.pow(Math.hypot(ex + 0.12, ey - 0.13) / 0.075, 2));
+            v = Math.max(v, 0.25 + ring * 0.48 + catchlight * 0.95);
+            if (irisDist < 0.17) v = Math.max(0.06, catchlight * 0.96);
           } else {
-            // Soft bright white of eye
             const edgeFade = smoothstep(0, 0.25, Math.min(upperLid - ey, ey - lowerLid));
-            v = Math.max(v, 0.38 + edgeFade * 0.24);
+            v = Math.max(v, 0.42 + edgeFade * 0.28);
           }
         }
 
-        // Upper lash line highlight / shadow definition
-        if (Math.abs(ex) < 1.05) {
-          const lashUpper = Math.exp(-Math.pow((ey - upperLid) / 0.14, 2));
-          const lashLower = Math.exp(-Math.pow((ey - lowerLid) / 0.14, 2));
-          v = Math.max(v, lashUpper * 0.85 + lashLower * 0.32);
+        if (Math.abs(ex) < 1.06) {
+          const lashUpper = Math.exp(-Math.pow((ey - upperLid) / 0.11, 2));
+          const lashLower = Math.exp(-Math.pow((ey - lowerLid) / 0.11, 2));
+          v = Math.max(v, lashUpper * 0.9 + lashLower * 0.38);
+          edge[idx] = Math.max(edge[idx], lashUpper * 0.8 + lashLower * 0.4);
         }
 
-        // Soft cheek glow below eye
-        v += 0.18 * Math.exp(-(Math.pow((nx - side * 0.44) / 0.38, 2) + Math.pow((ny - 0.58) / 0.28, 2)));
+        v +=
+          0.16 *
+          Math.exp(-(Math.pow((nx - side * 0.44) / 0.38, 2) + Math.pow((ny - 0.58) / 0.28, 2)));
       }
 
-      // Nose bridge vertical highlight
-      v += 0.28 * Math.exp(-Math.pow(nx / 0.09, 2)) * Math.exp(-Math.pow((ny - 0.28) / 0.52, 2));
+      v += 0.28 * Math.exp(-Math.pow(nx / 0.085, 2)) * Math.exp(-Math.pow((ny - 0.28) / 0.52, 2));
 
-      const clamped = clamp01(v);
-      lum[idx] = clamped;
-      rgb[idx * 3] = 240;
-      rgb[idx * 3 + 1] = 238;
-      rgb[idx * 3 + 2] = 244;
+      lum[idx] = clamp01(v);
+      rgb[idx * 3] = 244;
+      rgb[idx * 3 + 1] = 240;
+      rgb[idx * 3 + 2] = 248;
     }
   }
 
-  return { cols, rows, lum, rgb };
+  return { cols, rows, lum, edge, rgb };
 }
 
-function sampleImageToAscii(url: string, cols: number, rows: number): Promise<PortraitGrid | null> {
+function sampleImageToHighDensityAscii(
+  url: string,
+  cols: number,
+  rows: number
+): Promise<PortraitGrid | null> {
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -222,8 +244,7 @@ function sampleImageToAscii(url: string, cols: number, rows: number): Promise<Po
         return;
       }
 
-      // Cover-crop compensating for monospace glyph cell height ratio
-      const targetAspect = (cols * 1.0) / (rows * CELL_ASPECT);
+      const targetAspect = (cols * 1.0) / (rows * CELL_ASPECT_PORTRAIT);
       const srcAspect = img.width / Math.max(1, img.height);
       let sx = 0;
       let sy = 0;
@@ -245,7 +266,7 @@ function sampleImageToAscii(url: string, cols: number, rows: number): Promise<Po
 
       const rawLum = new Float32Array(cols * rows);
       const rgb = new Uint8Array(cols * rows * 3);
-      const brightSample: number[] = [];
+      const sample: number[] = [];
 
       for (let i = 0; i < cols * rows; i++) {
         const r = data[i * 4];
@@ -256,22 +277,47 @@ function sampleImageToAscii(url: string, cols: number, rows: number): Promise<Po
         rgb[i * 3] = r;
         rgb[i * 3 + 1] = g;
         rgb[i * 3 + 2] = b;
-        if (l > 12) brightSample.push(l);
+        if (l > 10) sample.push(l);
       }
 
-      // Fixed 2nd–98th percentile contrast stretch (matches ascii_eyes.py look)
-      brightSample.sort((a, b) => a - b);
-      const lo = brightSample.length > 20 ? brightSample[Math.floor(brightSample.length * 0.02)] : 0;
-      const hi = brightSample.length > 20 ? brightSample[Math.floor(brightSample.length * 0.98)] : 255;
-      const span = Math.max(24, hi - lo);
+      // Percentile contrast stretch (p5–p98) + gamma 0.85
+      sample.sort((a, b) => a - b);
+      const lo = sample.length > 20 ? sample[Math.floor(sample.length * 0.05)] : 0;
+      const hi = sample.length > 20 ? sample[Math.floor(sample.length * 0.98)] : 255;
+      const span = Math.max(22, hi - lo);
 
-      const lum = new Float32Array(cols * rows);
+      const baseLum = new Float32Array(cols * rows);
       for (let i = 0; i < cols * rows; i++) {
-        const norm = clamp01((rawLum[i] - lo) / span);
-        lum[i] = Math.pow(norm, 0.82); // slight gamma lift for luminous eyes & midtones
+        baseLum[i] = Math.pow(clamp01((rawLum[i] - lo) / span), 0.85);
       }
 
-      resolve({ cols, rows, lum, rgb });
+      // Light Sobel edge / sharpening weighting so eyes, lashes, brows & lips stay connected
+      const lum = new Float32Array(cols * rows);
+      const edge = new Float32Array(cols * rows);
+      for (let r = 1; r < rows - 1; r++) {
+        for (let c = 1; c < cols - 1; c++) {
+          const i = r * cols + c;
+          const gx =
+            -baseLum[(r - 1) * cols + (c - 1)] +
+            baseLum[(r - 1) * cols + (c + 1)] -
+            2 * baseLum[r * cols + (c - 1)] +
+            2 * baseLum[r * cols + (c + 1)] -
+            baseLum[(r + 1) * cols + (c - 1)] +
+            baseLum[(r + 1) * cols + (c + 1)];
+          const gy =
+            -baseLum[(r - 1) * cols + (c - 1)] -
+            2 * baseLum[(r - 1) * cols + c] -
+            baseLum[(r - 1) * cols + (c + 1)] +
+            baseLum[(r + 1) * cols + (c - 1)] +
+            2 * baseLum[(r + 1) * cols + c] +
+            baseLum[(r + 1) * cols + (c + 1)];
+          const mag = clamp01(Math.hypot(gx, gy) * 0.45);
+          edge[i] = mag;
+          lum[i] = clamp01(baseLum[i] + mag * 0.22);
+        }
+      }
+
+      resolve({ cols, rows, lum, edge, rgb });
     };
     img.onerror = () => resolve(null);
     img.src = url;
@@ -309,6 +355,8 @@ export default function AsciiBloomCanvas({
   onCaptureReady,
   onProgressChange,
   onPhaseChange,
+  onFoley,
+  onMetrics,
   onLog,
   className = '',
 }: AsciiBloomCanvasProps) {
@@ -318,8 +366,8 @@ export default function AsciiBloomCanvas({
   const isPlayingRef = useRef(isPlaying);
   const getAudioEnergyRef = useRef(getAudioEnergy);
   const lastPhaseRef = useRef<BloomPhase | null>(null);
+  const lastFoleyRef = useRef<string>('');
   const portraitCacheRef = useRef<PortraitGrid | null>(null);
-  const renderOnceRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     progressRef.current = progress;
@@ -368,15 +416,17 @@ export default function AsciiBloomCanvas({
     let isMobile = width < 768;
     let dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
 
-    let cols = 86;
+    const isPortraitMode = mode === 'ascii_portrait';
+    const cellAspect = isPortraitMode ? CELL_ASPECT_PORTRAIT : CELL_ASPECT_ART;
+
+    let cols = 88;
     let rows = 44;
     let cellW = 10;
-    let cellH = 18;
+    let cellH = 16;
     let originX = 0;
     let originY = 0;
-    let fontSize = 14;
+    let fontSize = 13;
 
-    // Cached geometry per grid size
     let introMask: Float32Array = new Float32Array(0);
     let coreMask: Float32Array = new Float32Array(0);
     let heartCells: HeartCell[] = [];
@@ -384,8 +434,14 @@ export default function AsciiBloomCanvas({
     let particlePairs: ParticlePair[] = [];
     let tapestryRows: { r: number; cStart: number; text: string; delay: number }[] = [];
     let stars: { x: number; y: number; phase: number; size: number }[] = [];
+    let sealEmbers: { angle: number; speed: number; size: number; phase: number }[] = [];
 
-    const bgHex = mode === 'ascii_heart' ? (theme === 'default' ? '#050305' : themeMeta.bgHex) : themeMeta.bgHex;
+    const pointer = { x: -9999, y: -9999, nx: 0, ny: 0 };
+    const gyro = { x: 0, y: 0 };
+    const shockwaves: Shockwave[] = [];
+
+    const bgHex =
+      mode === 'ascii_heart' ? (theme === 'default' ? '#050305' : themeMeta.bgHex) : themeMeta.bgHex;
 
     const paletteStops: [[number, number, number], [number, number, number], [number, number, number]] =
       themeMeta.tint
@@ -394,7 +450,7 @@ export default function AsciiBloomCanvas({
           ? [hexToRgb('#fda4af'), hexToRgb('#f43f5e'), hexToRgb('#db2777')]
           : mode === 'ascii_letter'
             ? [hexToRgb('#fef3c7'), hexToRgb('#f59e0b'), hexToRgb('#b45309')]
-            : [hexToRgb('#94a3b8'), hexToRgb('#e2e8f0'), hexToRgb('#ffffff')];
+            : [hexToRgb('#cbd5e1'), hexToRgb('#f1f5f9'), hexToRgb('#ffffff')];
 
     const roseStops: [[number, number, number], [number, number, number], [number, number, number]] =
       themeMeta.tint
@@ -416,31 +472,44 @@ export default function AsciiBloomCanvas({
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
 
-      // Choose responsive cell grid keeping crisp readable monospace art on phone & desktop
-      const targetCols = mode === 'ascii_portrait' ? (isMobile ? 64 : 104) : isMobile ? 58 : 88;
-      const availW = width * (isMobile ? 0.96 : 0.88);
-      const availH = height * (isMobile ? 0.68 : 0.78);
-      cellW = Math.max(5.5, Math.min(14, availW / targetCols));
-      cellH = cellW * CELL_ASPECT;
-      cols = Math.max(40, Math.floor(availW / cellW));
-      rows = Math.max(24, Math.min(54, Math.floor(availH / cellH)));
+      if (isPortraitMode) {
+        // High-density tight-packed grid (180–220 cols desktop, ~120 cols mobile)
+        const targetCols = isMobile ? 120 : Math.min(220, Math.max(180, Math.floor(width / 5.5)));
+        const availW = width * (isMobile ? 0.96 : 0.86);
+        const availH = height * (isMobile ? 0.72 : 0.82);
+        cellW = Math.max(3.2, availW / targetCols);
+        cellH = cellW * cellAspect;
+        cols = Math.max(80, Math.floor(availW / cellW));
+        rows = Math.max(50, Math.min(120, Math.floor(availH / cellH)));
+        fontSize = Math.max(5.5, cellH * 1.14);
+      } else {
+        const targetCols = isMobile ? 60 : 92;
+        const availW = width * (isMobile ? 0.96 : 0.88);
+        const availH = height * (isMobile ? 0.68 : 0.78);
+        cellW = Math.max(5.5, Math.min(14, availW / targetCols));
+        cellH = cellW * cellAspect;
+        cols = Math.max(40, Math.floor(availW / cellW));
+        rows = Math.max(24, Math.min(54, Math.floor(availH / cellH)));
+        fontSize = Math.max(8.5, cellH * 0.92);
+      }
 
-      // Re-fit tightly centered
-      const gridW = cols * cellW;
-      const gridH = rows * cellH;
-      originX = (width - gridW) / 2;
-      originY = (height - gridH) / 2 - (isMobile ? height * 0.03 : 0);
-      fontSize = Math.max(8.5, cellH * 0.9);
+      originX = (width - cols * cellW) / 2;
+      originY = (height - rows * cellH) / 2 - (isMobile ? height * 0.02 : 0);
 
-      // Stars for letter/portrait void
-      stars = Array.from({ length: isMobile ? 55 : 95 }, (_, i) => ({
+      stars = Array.from({ length: isMobile ? 60 : 110 }, (_, i) => ({
         x: hash2(i, 1.3) * width,
         y: hash2(i, 7.9) * height,
         phase: hash2(i, 3.1) * Math.PI * 2,
         size: hash2(i, 5.7) > 0.78 ? 1.8 : 1.1,
       }));
 
-      // Mode 1 precomputation: phrase masks, 3D-shaded heart cells, comet particle pairs, multilingual rows
+      sealEmbers = Array.from({ length: 44 }, (_, i) => ({
+        angle: (i / 44) * Math.PI * 2 + hash2(i, 2.2) * 0.4,
+        speed: 35 + hash2(i, 5.1) * 140,
+        size: 8 + (i % 3) * 3,
+        phase: hash2(i, 9.7),
+      }));
+
       if (mode === 'ascii_heart') {
         introMask = rasterizeTextMask(coreWords.intro, cols, rows, 0.88);
         coreMask = rasterizeTextMask([coreWords.core], cols, rows, 0.8);
@@ -453,17 +522,10 @@ export default function AsciiBloomCanvas({
             const x = ((c / Math.max(1, cols - 1)) * 2 - 1) * 1.42;
             const eq = Math.pow(x * x + y * y - 1, 3) - x * x * y * y * y;
             if (eq <= 0) {
-              // 3D volumetric shading normal approximation
               const depth = clamp01(-eq * 1.35);
               const light = clamp01(0.32 + (-x * 0.35 + y * 0.45) * 0.42 + Math.sqrt(depth) * 0.55);
-              const idx = r * cols + c;
-              heartMap[idx] = light;
-              heartCells.push({
-                r,
-                c,
-                lum: light,
-                normDist: clamp01(Math.hypot(x * 0.8, y * 0.8)),
-              });
+              heartMap[r * cols + c] = light;
+              heartCells.push({ r, c, lum: light, normDist: clamp01(Math.hypot(x * 0.8, y * 0.8)) });
             }
           }
         }
@@ -476,7 +538,7 @@ export default function AsciiBloomCanvas({
         }
 
         particlePairs = [];
-        const total = Math.min(1800, Math.max(phraseLit.length, heartCells.length));
+        const total = Math.min(2000, Math.max(phraseLit.length, heartCells.length));
         for (let i = 0; i < total; i++) {
           const src = phraseLit.length > 0 ? phraseLit[i % phraseLit.length] : { r: rows / 2, c: cols / 2 };
           const dst = heartCells.length > 0 ? heartCells[(i * 7) % heartCells.length] : { r: rows / 2, c: cols / 2 };
@@ -485,13 +547,12 @@ export default function AsciiBloomCanvas({
             c0: src.c,
             r1: dst.r,
             c1: dst.c,
-            swirl: (hash2(i, 2.3) - 0.5) * 16,
-            delay: hash2(i, 9.1) * 0.32,
+            swirl: (hash2(i, 2.3) - 0.5) * 18,
+            delay: hash2(i, 9.1) * 0.3,
             extra: i >= phraseLit.length,
           });
         }
 
-        // Pack 30+ multilingual phrases neatly inside heart rows (leaving middle core words band legible)
         tapestryRows = [];
         let pIdx = 0;
         const centerBandTop = Math.floor(rows * 0.36);
@@ -511,26 +572,24 @@ export default function AsciiBloomCanvas({
           const phrase = tapestry[pIdx % tapestry.length];
           if (phrase.length <= span) {
             const cStart = left + 1 + Math.floor((span - phrase.length) / 2);
-            tapestryRows.push({ r, cStart, text: phrase, delay: pIdx * 0.032 });
+            tapestryRows.push({ r, cStart, text: phrase, delay: pIdx * 0.03 });
             pIdx++;
           } else {
-            // Try shorter phrase fallback
-            const shortP = tapestry[(pIdx + 1) % tapestry.length];
-            const fit = shortP.slice(0, span);
-            if (fit.length >= 6) {
-              tapestryRows.push({ r, cStart: left + 1, text: fit, delay: pIdx * 0.032 });
+            const shortP = tapestry[(pIdx + 1) % tapestry.length].slice(0, span);
+            if (shortP.length >= 6) {
+              tapestryRows.push({ r, cStart: left + 1, text: shortP, delay: pIdx * 0.03 });
               pIdx++;
             }
           }
         }
       }
 
-      if (mode === 'ascii_portrait') {
+      if (isPortraitMode) {
         if (photoUrl) {
-          void sampleImageToAscii(photoUrl, cols, rows).then((grid) => {
+          void sampleImageToHighDensityAscii(photoUrl, cols, rows).then((grid) => {
             if (grid) {
               portraitCacheRef.current = grid;
-              onLog?.(`ascii-portrait: mapped ${grid.cols}×${grid.rows} cells (2nd–98th pct contrast)`);
+              onLog?.(`ascii-portrait: ${grid.cols}×${grid.rows} tight grid (p5-p98 + Sobel)`);
             }
           });
         } else {
@@ -540,33 +599,138 @@ export default function AsciiBloomCanvas({
     };
 
     rebuildGrid();
-    onLog?.(`ascii: initialized ${mode} (${cols}×${rows})`);
+    onLog?.(`ascii: booted ${mode} (${cols}×${rows})`);
 
     const handleResize = () => rebuildGrid();
     window.addEventListener('resize', handleResize);
 
-    // Draw helpers
-    const drawChar = (ch: string, r: number, c: number, color: string, alpha = 1) => {
+    const handlePointerMove = (e: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      pointer.x = e.clientX - rect.left;
+      pointer.y = e.clientY - rect.top;
+      pointer.nx = (pointer.x / Math.max(1, rect.width)) * 2 - 1;
+      pointer.ny = (pointer.y / Math.max(1, rect.height)) * 2 - 1;
+    };
+    const handlePointerLeave = () => {
+      pointer.x = -9999;
+      pointer.y = -9999;
+    };
+    const handlePointerDown = (e: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      shockwaves.push({
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+        born: performance.now() / 1000,
+      });
+      if (shockwaves.length > 4) shockwaves.shift();
+
+      const doe = DeviceOrientationEvent as unknown as {
+        requestPermission?: () => Promise<'granted' | 'denied'>;
+      };
+      if (typeof doe?.requestPermission === 'function') {
+        void doe.requestPermission().catch(() => {});
+      }
+    };
+    const handleOrientation = (e: DeviceOrientationEvent) => {
+      if (e.gamma == null || e.beta == null) return;
+      gyro.x = Math.max(-1, Math.min(1, e.gamma / 28));
+      gyro.y = Math.max(-1, Math.min(1, (e.beta - 45) / 28));
+    };
+
+    canvas.addEventListener('pointermove', handlePointerMove, { passive: true });
+    canvas.addEventListener('pointerleave', handlePointerLeave);
+    canvas.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('deviceorientation', handleOrientation, { passive: true });
+
+    const drawCharWithPhysics = (
+      ch: string,
+      r: number,
+      c: number,
+      color: string,
+      alpha: number,
+      nowSec: number,
+      extraX = 0,
+      extraY = 0
+    ) => {
       if (alpha <= 0.03 || ch === ' ') return;
+      let px = originX + (c + 0.5) * cellW + extraX;
+      let py = originY + (r + 0.5) * cellH + extraY;
+
+      // Magnetic cursor parting (spring-damper feel)
+      if (pointer.x > -1000 && !isPortraitMode) {
+        const dx = px - pointer.x;
+        const dy = py - pointer.y;
+        const d2 = dx * dx + dy * dy;
+        const rad = 95;
+        if (d2 < rad * rad && d2 > 1) {
+          const d = Math.sqrt(d2);
+          const push = (1 - d / rad) * 18;
+          px += (dx / d) * push;
+          py += (dy / d) * push;
+        }
+      }
+
+      // Tap shockwave ripple
+      for (let i = 0; i < shockwaves.length; i++) {
+        const sw = shockwaves[i];
+        const age = nowSec - sw.born;
+        if (age < 0 || age > 1.2) continue;
+        const dx = px - sw.x;
+        const dy = py - sw.y;
+        const d = Math.hypot(dx, dy) + 0.001;
+        const waveR = age * 360;
+        const ring = Math.exp(-Math.pow((d - waveR) / 38, 2)) * (1 - age / 1.2);
+        if (ring > 0.05) {
+          px += (dx / d) * ring * 16;
+          py += (dy / d) * ring * 16;
+        }
+      }
+
       ctx.globalAlpha = clamp01(alpha);
       ctx.fillStyle = color;
-      ctx.fillText(ch, originX + (c + 0.5) * cellW, originY + (r + 0.5) * cellH);
+      ctx.fillText(ch, px, py);
     };
 
     const drawFrame = (timeSec: number, p: number) => {
       const energy = getAudioEnergyRef.current?.() ?? 0;
-      const beat = heartbeatPulse(timeSec, 72) + energy * 0.45;
+      const beat = heartbeatPulse(timeSec, 72) + energy * 0.5;
+
+      // Trigger subtle procedural micro-foley on story beats
+      if (mode === 'ascii_letter') {
+        if (p >= 0.24 && p < 0.28 && lastFoleyRef.current !== 'letter_open') {
+          lastFoleyRef.current = 'letter_open';
+          onFoley?.('paper_rustle');
+          onFoley?.('seal_shatter');
+        } else if (p >= 0.58 && p < 0.62 && lastFoleyRef.current !== 'letter_bloom') {
+          lastFoleyRef.current = 'letter_bloom';
+          onFoley?.('bloom_shimmer');
+        } else if (p < 0.1) {
+          lastFoleyRef.current = '';
+        }
+      } else if (mode === 'ascii_heart') {
+        if (p >= 0.36 && p < 0.40 && lastFoleyRef.current !== 'heart_bloom') {
+          lastFoleyRef.current = 'heart_bloom';
+          onFoley?.('bloom_shimmer');
+        } else if (p < 0.1) {
+          lastFoleyRef.current = '';
+        }
+      }
 
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = bgHex;
       ctx.fillRect(0, 0, width, height);
 
-      // Subtle background starfield for letter & portrait modes
+      // Radial ambient halo behind centerpiece
+      const halo = ctx.createRadialGradient(width / 2, height / 2, 10, width / 2, height / 2, Math.max(width, height) * 0.55);
+      halo.addColorStop(0, `${themeMeta.accentHex}${energy > 0.1 ? '22' : '14'}`);
+      halo.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = halo;
+      ctx.fillRect(0, 0, width, height);
+
       if (mode !== 'ascii_heart') {
         for (const s of stars) {
-          const twinkle = 0.16 + 0.5 * (0.5 + 0.5 * Math.sin(timeSec * 1.4 + s.phase));
-          ctx.globalAlpha = twinkle;
+          ctx.globalAlpha = 0.16 + 0.45 * (0.5 + 0.5 * Math.sin(timeSec * 1.4 + s.phase));
           ctx.fillStyle = '#fff';
           ctx.fillRect(s.x, s.y, s.size, s.size);
         }
@@ -578,34 +742,27 @@ export default function AsciiBloomCanvas({
       ctx.textBaseline = 'middle';
 
       // ================================================================
-      // MODE 1: ASCII HEART MORPH (Video 1/3)
+      // MODE 1: ASCII HEART MORPH (Single-take with comet trails + dual-pass glow)
       // ================================================================
       if (mode === 'ascii_heart') {
-        // Subtle drifting background glyph rain outside heart
         if (p >= 0.18) {
           const haloAlpha = smoothstep(0.18, 0.36, p) * 0.22;
           for (let i = 0; i < (isMobile ? 48 : 88); i++) {
             const c = Math.floor(hash2(i, 4.1) * cols);
-            const rFloat = (hash2(i, 8.7) * rows + timeSec * (1.2 + hash2(i, 2.2) * 2.2)) % rows;
-            const r = Math.floor(rFloat);
-            const inside = heartMap[r * cols + c] > 0.05;
-            if (!inside) {
-              const ch = RAMP_SOFT[1 + (i % 7)];
+            const r = Math.floor((hash2(i, 8.7) * rows + timeSec * (1.2 + hash2(i, 2.2) * 2.2)) % rows);
+            if (heartMap[r * cols + c] <= 0.05) {
               const rgb = paletteStops[1];
-              drawChar(ch, r, c, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, haloAlpha * (0.4 + 0.6 * hash2(i, 5.5)));
+              drawCharWithPhysics(RAMP_SOFT[1 + (i % 7)], r, c, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, haloAlpha * 0.7, timeSec);
             }
           }
         }
 
-        // Scene 1: phrase (0.00 - 0.18)
         if (p < 0.2) {
           const u = clamp01(p / 0.18);
           const fadeOut = p > 0.16 ? 1 - smoothstep(0.16, 0.2, p) : 1;
           const sweepX = ((timeSec * 0.55) % 1.6) - 0.2;
-
           for (let r = 0; r < rows; r++) {
-            const rowRatio = r / Math.max(1, rows - 1);
-            const baseRgb = samplePalette(paletteStops, rowRatio);
+            const baseRgb = samplePalette(paletteStops, r / Math.max(1, rows - 1));
             for (let c = 0; c < cols; c++) {
               const lum = introMask[r * cols + c];
               if (lum < 0.2) continue;
@@ -613,20 +770,18 @@ export default function AsciiBloomCanvas({
               const rnd = hash2(r, c);
               const decode = smoothstep(0, 1, u * 2.6 - colRatio * 0.7 - rnd * 0.35);
               if (decode < 0.05) continue;
-              const flick = 0.84 + 0.16 * Math.sin(timeSec * 10 + rnd * 40);
               const sweep = Math.exp(-Math.pow((colRatio - sweepX) / 0.08, 2));
-              const glow = clamp01(lum * (decode * flick + 0.45 * sweep * decode));
-              const ch = RAMP[Math.min(RAMP.length - 1, Math.floor(glow * (RAMP.length - 1)))];
+              const glow = clamp01(lum * (decode * (0.86 + 0.14 * Math.sin(timeSec * 9 + rnd * 40)) + 0.48 * sweep * decode));
+              const ch = RAMP_RICH[Math.min(RAMP_RICH.length - 1, Math.floor(glow * (RAMP_RICH.length - 1)))];
               const litRgb = mixRgb(baseRgb, [255, 240, 246], sweep * 0.65);
-              drawChar(ch, r, c, `rgb(${litRgb[0]},${litRgb[1]},${litRgb[2]})`, glow * fadeOut);
+              drawCharWithPhysics(ch, r, c, `rgb(${litRgb[0]},${litRgb[1]},${litRgb[2]})`, glow * fadeOut, timeSec);
             }
           }
         }
 
-        // Scene 2: form (0.18 - 0.36) — swirling comet trails into heart
-        if (p >= 0.16 && p < 0.40) {
+        if (p >= 0.16 && p < 0.4) {
           const u = clamp01((p - 0.16) / 0.2);
-          const settleFade = p > 0.35 ? 1 - smoothstep(0.35, 0.40, p) : 1;
+          const settleFade = p > 0.35 ? 1 - smoothstep(0.35, 0.4, p) : 1;
           for (let i = 0; i < particlePairs.length; i++) {
             const pt = particlePairs[i];
             for (const lag of [0.14, 0.09, 0.045, 0]) {
@@ -640,13 +795,11 @@ export default function AsciiBloomCanvas({
               const cc = pt.c0 + dc * e - (dr / norm) * side * 0.7;
               const fade = (1 - lag * 4.8) * settleFade * (pt.extra ? smoothstep(0, 0.4, e) : 1);
               const rgb = samplePalette(paletteStops, e * 0.75 + hash2(i, 3.3) * 0.25);
-              const ch = lag === 0 ? (e > 0.75 ? '@' : '*') : lag < 0.08 ? '+' : '.';
-              drawChar(ch, rr, cc, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, fade * 0.9);
+              drawCharWithPhysics(lag === 0 ? (e > 0.75 ? '@' : '*') : lag < 0.08 ? '+' : '.', rr, cc, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, fade * 0.9, timeSec);
             }
           }
         }
 
-        // Scenes 3 & 4: pulsing 3D-shaded heart + core phrase + multilingual flood + finale wave
         if (p >= 0.34) {
           const heartIn = smoothstep(0.34, 0.42, p);
           const loveU = smoothstep(0.38, 0.78, p);
@@ -654,7 +807,6 @@ export default function AsciiBloomCanvas({
           const scaleBeat = 1 + beat * 0.045 * (0.65 + finaleU * 0.6);
           const centerR = rows * 0.49;
           const centerC = cols * 0.5;
-
           const waveDist = (timeSec * 0.55) % 1.4;
 
           for (let i = 0; i < heartCells.length; i++) {
@@ -662,42 +814,42 @@ export default function AsciiBloomCanvas({
             const rr = centerR + (cell.r - centerR) * scaleBeat;
             const cc = centerC + (cell.c - centerC) * scaleBeat;
             const coreVal = coreMask[cell.r * cols + cell.c];
-
             const wave = finaleU * Math.exp(-Math.pow((cell.normDist - waveDist) / 0.14, 2));
             const lum = clamp01(cell.lum * (0.72 + beat * 0.18 + wave * 0.55));
-            const idxChar = Math.min(RAMP_SOFT.length - 1, Math.floor(lum * (RAMP_SOFT.length - 1)));
-            const ch = RAMP_SOFT[idxChar];
+            const ch = RAMP_SOFT[Math.min(RAMP_SOFT.length - 1, Math.floor(lum * (RAMP_SOFT.length - 1)))];
 
             if (coreVal > 0.3) {
-              // Glowing bright core phrase inside the heart
-              drawChar('@', rr, cc, '#fff1f2', heartIn * (0.92 + beat * 0.08));
+              drawCharWithPhysics('@', rr, cc, '#fff1f2', heartIn * (0.94 + beat * 0.06), timeSec);
             } else {
-              const rgb = samplePalette(paletteStops, clamp01(cell.r / rows * 0.85 + 0.1));
+              const rgb = samplePalette(paletteStops, clamp01((cell.r / rows) * 0.85 + 0.1));
               const finalRgb = mixRgb(rgb, [255, 240, 248], wave * 0.6 + cell.lum * 0.18);
-              drawChar(ch, rr, cc, `rgb(${finalRgb[0]},${finalRgb[1]},${finalRgb[2]})`, heartIn * (0.48 + lum * 0.45));
+              drawCharWithPhysics(ch, rr, cc, `rgb(${finalRgb[0]},${finalRgb[1]},${finalRgb[2]})`, heartIn * (0.48 + lum * 0.45), timeSec);
             }
           }
 
-          // Flood 30+ multilingual phrases smoothly inside the heart rows
           if (loveU > 0.02) {
-            ctx.font = `700 ${Math.max(9, fontSize * 0.92)}px "Inter", system-ui, sans-serif`;
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.font = `700 ${Math.max(9, fontSize * 0.94)}px "Inter", system-ui, sans-serif`;
             ctx.shadowColor = themeMeta.accentHex;
-            ctx.shadowBlur = 10;
+            ctx.shadowBlur = 12;
             for (const line of tapestryRows) {
               const appear = smoothstep(line.delay, line.delay + 0.16, loveU);
               if (appear <= 0.02) continue;
               const rr = centerR + (line.r - centerR) * scaleBeat;
-              const tx = originX + (line.cStart + line.text.length / 2) * cellW;
-              const ty = originY + (rr + 0.5) * cellH;
-              ctx.globalAlpha = appear * 0.95;
+              ctx.globalAlpha = appear * 0.92;
               ctx.fillStyle = '#fff5f7';
-              ctx.fillText(line.text, tx, ty, line.text.length * cellW * 1.05);
+              ctx.fillText(
+                line.text,
+                originX + (line.cStart + line.text.length / 2) * cellW,
+                originY + (rr + 0.5) * cellH,
+                line.text.length * cellW * 1.05
+              );
             }
-            ctx.shadowBlur = 0;
+            ctx.restore();
             ctx.font = `600 ${fontSize}px "JetBrains Mono", ui-monospace, monospace`;
           }
 
-          // Finale rising mini ASCII hearts
           if (finaleU > 0.05) {
             for (let i = 0; i < (isMobile ? 12 : 20); i++) {
               const hx = originX + (0.1 + hash2(i, 12.4) * 0.8) * cols * cellW + Math.sin(timeSec * 1.5 + i) * 14;
@@ -713,7 +865,7 @@ export default function AsciiBloomCanvas({
       }
 
       // ================================================================
-      // MODE 2: SEALED LETTER -> LAYERED ASCII ROSE (Video 2/3)
+      // MODE 2: SEALED ENVELOPE -> WAX SHATTER -> SCALLOPED ASCII ROSE
       // ================================================================
       else if (mode === 'ascii_letter') {
         const cx = cols / 2;
@@ -721,13 +873,10 @@ export default function AsciiBloomCanvas({
         const envHalfH = Math.min(rows * 0.28, 12);
         const envCy = rows * 0.56;
 
-        // Scenes 1 & 2: Sealed envelope -> opening flap with serif note rising
         if (p < 0.64) {
-          const openU = smoothstep(0.24, 0.50, p);
+          const openU = smoothstep(0.24, 0.5, p);
           const dissolve = p > 0.56 ? 1 - smoothstep(0.56, 0.64, p) : 1;
-          const hover = Math.sin(timeSec * 1.5) * 0.4;
-          const cy = envCy + hover;
-
+          const cy = envCy + Math.sin(timeSec * 1.5) * 0.4;
           const top = cy - envHalfH;
           const bot = cy + envHalfH;
           const left = cx - envHalfW;
@@ -735,33 +884,25 @@ export default function AsciiBloomCanvas({
           const flapAngle = openU * Math.PI * 0.92;
           const flapTipY = top + envHalfH * 0.95 * Math.cos(flapAngle);
 
-          // Draw envelope ASCII body
           for (let r = Math.max(0, Math.floor(top - envHalfH * 1.05)); r < Math.min(rows, Math.ceil(bot + 1)); r++) {
             for (let c = Math.max(0, Math.floor(left)); c <= Math.min(cols - 1, Math.ceil(right)); c++) {
               const inBody = r >= top && r <= bot;
-              // Top flap triangle (folds upward as angle increases!)
               const flapSpan =
                 flapAngle < Math.PI / 2
                   ? r >= top && r <= flapTipY && Math.abs(c - cx) <= envHalfW * (1 - (r - top) / Math.max(0.5, flapTipY - top))
                   : r <= top && r >= flapTipY && Math.abs(c - cx) <= envHalfW * (1 - (top - r) / Math.max(0.5, top - flapTipY));
-
               if (!inBody && !flapSpan) continue;
 
               let lum = 0.22 + 0.14 * ((r - top) / Math.max(1, bot - top));
-              // Border highlight
               const isEdge =
-                inBody &&
-                (Math.abs(r - top) < 0.7 || Math.abs(r - bot) < 0.7 || Math.abs(c - left) < 0.8 || Math.abs(c - right) < 0.8);
-              if (isEdge) lum = 0.9;
-
-              // Envelope interior V-creases
+                inBody && (Math.abs(r - top) < 0.7 || Math.abs(r - bot) < 0.7 || Math.abs(c - left) < 0.8 || Math.abs(c - right) < 0.8);
+              if (isEdge) lum = 0.92;
               const creaseY = top + Math.abs(c - cx) * (envHalfH / envHalfW) * 0.9;
               if (inBody && Math.abs(r - creaseY) < 0.75) lum = Math.max(lum, 0.78);
               if (flapSpan) lum = Math.max(lum, 0.56 + 0.2 * (1 - Math.abs(c - cx) / envHalfW));
 
-              // Wax seal heart on closed flap tip
               let isSeal = false;
-              if (openU < 0.4) {
+              if (openU < 0.35) {
                 const sx = (c - cx) / 4.2;
                 const sy = (flapTipY - r) / 2.2;
                 if (Math.pow(sx * sx + sy * sy - 1, 3) - sx * sx * sy * sy * sy <= 0) {
@@ -770,17 +911,36 @@ export default function AsciiBloomCanvas({
                 }
               }
 
-              const ch = RAMP[Math.min(RAMP.length - 1, Math.floor(lum * (RAMP.length - 1)))];
+              const ch = RAMP_SOFT[Math.min(RAMP_SOFT.length - 1, Math.floor(lum * (RAMP_SOFT.length - 1)))];
               if (isSeal) {
-                drawChar(ch, r, c, '#f43f5e', dissolve * (1 - smoothstep(0.22, 0.4, openU)));
+                drawCharWithPhysics(ch, r, c, '#f43f5e', dissolve * (1 - smoothstep(0.2, 0.35, openU)), timeSec);
               } else {
                 const rgb = samplePalette(paletteStops, 1 - lum * 0.65);
-                drawChar(ch, r, c, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, dissolve * (0.45 + lum * 0.5));
+                drawCharWithPhysics(ch, r, c, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, dissolve * (0.45 + lum * 0.5), timeSec);
               }
             }
           }
 
-          // Rising serif italic note emerging from envelope
+          // Wax seal ember shatter burst
+          if (openU >= 0.18 && openU < 0.85) {
+            const burstU = clamp01((openU - 0.18) / 0.67);
+            const sx = originX + cx * cellW;
+            const sy = originY + (top + envHalfH * 0.4) * cellH;
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            for (const em of sealEmbers) {
+              const dist = em.speed * burstU;
+              const ex = sx + Math.cos(em.angle) * dist;
+              const ey = sy + Math.sin(em.angle) * dist * 0.72 + burstU * burstU * 55;
+              ctx.globalAlpha = (1 - burstU) * 0.85;
+              ctx.fillStyle = em.phase > 0.5 ? '#fb7185' : '#fde68a';
+              ctx.font = `${em.size}px monospace`;
+              ctx.fillText(em.phase > 0.6 ? '✦' : '*', ex, ey);
+            }
+            ctx.restore();
+            ctx.font = `600 ${fontSize}px "JetBrains Mono", ui-monospace, monospace`;
+          }
+
           if (openU > 0.18) {
             const noteAlpha = smoothstep(0.18, 0.52, openU) * dissolve;
             const risePx = smoothstep(0.18, 0.8, openU) * (cellH * 4.2);
@@ -799,7 +959,6 @@ export default function AsciiBloomCanvas({
               ctx.font = `italic 500 ${isMobile ? 16 : 22}px "Playfair Display", Georgia, serif`;
               ctx.fillText(`My dear ${recipientName},`, centerPxX, centerPxY - (isMobile ? 48 : 64));
             }
-
             ctx.font = `italic 400 ${isMobile ? 17 : 25}px "Playfair Display", Georgia, serif`;
             const maxW = Math.min(width * 0.78, envHalfW * 2 * cellW * 0.88);
             const lines = wrapLines(ctx, noteText, maxW);
@@ -807,7 +966,6 @@ export default function AsciiBloomCanvas({
             lines.slice(0, 4).forEach((ln, idx) => {
               ctx.fillText(ln, centerPxX, centerPxY + (idx - (lines.length - 1) / 2) * lh);
             });
-
             if (senderName) {
               ctx.shadowBlur = 0;
               ctx.font = `500 ${isMobile ? 10 : 12}px "JetBrains Mono", monospace`;
@@ -818,65 +976,66 @@ export default function AsciiBloomCanvas({
           }
         }
 
-        // Scene 3: Layered scalloped ASCII Rose + emerald stem (0.58 - 1.00)
         if (p >= 0.56) {
           const bloomU = smoothstep(0.56, 0.86, p);
           const headR = rows * 0.36;
           const maxRad = Math.min(rows * 0.29, cols * 0.25) * (0.45 + 0.55 * bloomU);
 
-          // Stem & leaves emerging below head
           const stemLen = rows * 0.44 * smoothstep(0.58, 0.82, p);
-          for (let r = Math.floor(headR + maxRad * 0.55); r < Math.min(rows - 1, Math.floor(headR + maxRad * 0.55 + stemLen)); r++) {
+          for (
+            let r = Math.floor(headR + maxRad * 0.55);
+            r < Math.min(rows - 1, Math.floor(headR + maxRad * 0.55 + stemLen));
+            r++
+          ) {
             const st = (r - (headR + maxRad * 0.55)) / Math.max(1, rows * 0.44);
             const stemC = cx + Math.sin(st * Math.PI * 1.1) * 1.6;
-            drawChar('|', r, Math.round(stemC), `rgb(${stemRgb[0]},${stemRgb[1]},${stemRgb[2]})`, bloomU * 0.85);
-            drawChar(':', r, Math.round(stemC) - 1, `rgb(${stemRgb[0]},${stemRgb[1]},${stemRgb[2]})`, bloomU * 0.55);
-            // Two leaves
+            drawCharWithPhysics('|', r, Math.round(stemC), `rgb(${stemRgb[0]},${stemRgb[1]},${stemRgb[2]})`, bloomU * 0.88, timeSec);
+            drawCharWithPhysics(':', r, Math.round(stemC) - 1, `rgb(${stemRgb[0]},${stemRgb[1]},${stemRgb[2]})`, bloomU * 0.55, timeSec);
             if (st > 0.12 && st < 0.46) {
               const side = st < 0.29 ? -1 : 1;
               const lt = st < 0.29 ? (st - 0.12) / 0.17 : (st - 0.29) / 0.17;
-              const lw = Math.round(Math.sin(lt * Math.PI) * 5.5);
+              const lw = Math.round(Math.sin(lt * Math.PI) * 5.8);
               for (let k = 1; k <= lw; k++) {
-                drawChar(
+                drawCharWithPhysics(
                   k === lw ? '*' : '%',
                   r,
                   Math.round(stemC) + side * (k + 1),
                   `rgb(${stemRgb[0]},${stemRgb[1]},${stemRgb[2]})`,
-                  bloomU * (0.55 + (k / Math.max(1, lw)) * 0.38)
+                  bloomU * (0.55 + (k / Math.max(1, lw)) * 0.4),
+                  timeSec
                 );
               }
             }
           }
 
-          // Concentric scalloped rose layers (Video 2/3 formula!)
           for (let r = 0; r < rows; r++) {
             for (let c = 0; c < cols; c++) {
               const dx = (c - cx) * 0.92;
-              const dy = (r - headR) * CELL_ASPECT;
+              const dy = (r - headR) * cellAspect;
               const rho = Math.hypot(dx, dy);
               if (rho > maxRad * 1.25) continue;
               const theta = Math.atan2(dy, dx);
 
               let hitLayer = -1;
               let lum = 0;
-              for (let k = 5; k >= 0; k--) {
-                const layerR = maxRad * (0.28 + k * 0.145);
+              for (let k = 6; k >= 0; k--) {
+                const layerR = maxRad * (0.24 + k * 0.13);
                 const lobes = 5 + (k % 2);
-                const edge = layerR * (1 + 0.13 * Math.cos(lobes * theta + k * 0.95 + Math.sin(timeSec * 0.6) * 0.08));
+                const edge = layerR * (1 + 0.14 * Math.cos(lobes * theta + k * 0.95 + Math.sin(timeSec * 0.6) * 0.08));
                 if (rho <= edge) {
                   hitLayer = k;
                   const rim = rho / Math.max(0.01, edge);
-                  lum = clamp01(0.24 + Math.pow(rim, 2.2) * 0.72 + Math.sin(theta * 3 + k) * 0.06);
+                  lum = clamp01(0.22 + Math.pow(rim, 2.35) * 0.74 + Math.sin(theta * 3 + k) * 0.06);
                 }
               }
 
               if (hitLayer >= 0) {
-                if (rho < maxRad * 0.14) {
-                  drawChar('@', r, c, '#fda4af', bloomU * (0.85 + beat * 0.15));
+                if (rho < maxRad * 0.13) {
+                  drawCharWithPhysics('@', r, c, '#fda4af', bloomU * (0.9 + beat * 0.1), timeSec);
                 } else {
-                  const ch = RAMP[Math.min(RAMP.length - 1, Math.floor(lum * (RAMP.length - 1)))];
+                  const ch = RAMP_SOFT[Math.min(RAMP_SOFT.length - 1, Math.floor(lum * (RAMP_SOFT.length - 1)))];
                   const rgb = samplePalette(roseStops, clamp01(lum * 0.95 + energy * 0.2));
-                  drawChar(ch, r, c, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, bloomU * (0.55 + lum * 0.45));
+                  drawCharWithPhysics(ch, r, c, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, bloomU * (0.55 + lum * 0.45), timeSec);
                 }
               }
             }
@@ -885,62 +1044,82 @@ export default function AsciiBloomCanvas({
       }
 
       // ================================================================
-      // MODE 3: ASCII PORTRAIT / EYES (Video 3/3)
+      // MODE 3: HIGH-DENSITY TIGHT-PACKED ASCII PORTRAIT (p5-p98 + Sobel)
       // ================================================================
       else if (mode === 'ascii_portrait') {
         const grid = portraitCacheRef.current;
         if (grid && grid.cols === cols && grid.rows === rows) {
-          const reveal = smoothstep(0.0, 0.38, p);
-          const scanRow = ((timeSec * 9) % (rows + 14)) - 7;
+          const reveal = smoothstep(0.0, 0.34, p);
+          const scanRow = ((timeSec * 12) % (rows + 18)) - 9;
+          const parX = (pointer.nx * 0.6 + gyro.x) * 14;
+          const parY = (pointer.ny * 0.4 + gyro.y) * 10;
 
           for (let r = 0; r < rows; r++) {
-            const scanGlow = Math.exp(-Math.pow((r - scanRow) / 3.2, 2)) * 0.22;
+            const scanGlow = Math.exp(-Math.pow((r - scanRow) / 4.2, 2)) * 0.16;
             for (let c = 0; c < cols; c++) {
               const idx = r * cols + c;
               const targetLum = grid.lum[idx];
+              const edgeBoost = grid.edge[idx];
               const rnd = hash2(r, c);
-              const lock = smoothstep(0, 1, reveal * 1.9 - rnd * 0.85);
+              const lock = smoothstep(0, 1, reveal * 1.9 - rnd * 0.72);
 
               if (lock < 0.05) {
-                // Falling glyph rain before portrait locks in
-                const rain = ((r - timeSec * 12 + Math.floor(rnd * rows)) % rows + rows) % rows;
+                const rain = ((r - timeSec * 14 + Math.floor(rnd * rows)) % rows + rows) % rows;
                 if (rain < 4) {
-                  drawChar(RAMP_SOFT[1 + Math.floor(rnd * 5)], r, c, themeMeta.accentHex, 0.24 * (1 - reveal));
+                  drawCharWithPhysics(RAMP_SOFT[1 + Math.floor(rnd * 5)], r, c, themeMeta.accentHex, 0.22 * (1 - reveal), timeSec);
                 }
                 continue;
               }
 
-              const lum = clamp01(targetLum * (0.94 + scanGlow + energy * 0.14));
-              if (lum < 0.07) continue;
+              const lum = clamp01(targetLum * (0.95 + scanGlow + energy * 0.12) + edgeBoost * 0.08);
+              if (lum < 0.04) continue;
 
-              const ch = RAMP[Math.min(RAMP.length - 1, Math.floor(lum * (RAMP.length - 1)))];
+              // Rich 70-character detail ramp for connected eyes, irises & lip contours
+              const ch = RAMP_RICH[Math.min(RAMP_RICH.length - 1, Math.floor(lum * (RAMP_RICH.length - 1)))];
+
               let color: string;
-              if (theme === 'default') {
-                const v = Math.round(145 + lum * 110);
-                color = `rgb(${v},${v},${Math.min(255, v + 4)})`;
+              if (photoUrl) {
+                // Blend natural photo color tint softly with luminance phosphor
+                const sr = grid.rgb[idx * 3];
+                const sg = grid.rgb[idx * 3 + 1];
+                const sb = grid.rgb[idx * 3 + 2];
+                const mono = Math.round(130 + lum * 125);
+                const tr = theme === 'default' ? Math.round(mono * 0.58 + sr * 0.42) : Math.round(samplePalette(paletteStops, lum)[0] * 0.7 + sr * 0.3);
+                const tg = theme === 'default' ? Math.round(mono * 0.58 + sg * 0.42) : Math.round(samplePalette(paletteStops, lum)[1] * 0.7 + sg * 0.3);
+                const tb = theme === 'default' ? Math.round(mono * 0.58 + sb * 0.42) : Math.round(samplePalette(paletteStops, lum)[2] * 0.7 + sb * 0.3);
+                color = `rgb(${tr},${tg},${tb})`;
               } else {
-                const rgb = samplePalette(paletteStops, lum);
+                const rgb = theme === 'default' ? [Math.round(145 + lum * 110), Math.round(145 + lum * 110), Math.round(150 + lum * 105)] : samplePalette(paletteStops, lum);
                 color = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
               }
-              drawChar(ch, r, c, color, lock * (0.35 + lum * 0.65));
+
+              // Subtle depth-extruded parallax based on pixel luminance
+              const depth = (lum - 0.35) * 0.65;
+              drawCharWithPhysics(ch, r, c, color, lock * (0.45 + lum * 0.55), timeSec, parX * depth, parY * depth);
             }
           }
 
-          if (!photoUrl && p > 0.35) {
+          if (!photoUrl && p > 0.32) {
             ctx.save();
-            ctx.globalAlpha = 0.6;
+            ctx.globalAlpha = 0.62;
             ctx.font = `500 11px "JetBrains Mono", monospace`;
             ctx.fillStyle = '#e2e8f0';
-            ctx.fillText('Upload a photo to transform it into crisp ASCII', width / 2, originY + rows * cellH + 18);
+            ctx.fillText('Upload a photo for high-density ASCII eyes & portrait', width / 2, originY + rows * cellH + 18);
             ctx.restore();
           }
         }
       }
 
+      // Filmic subtle radial vignette
+      const vig = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.32, width / 2, height / 2, Math.max(width, height) * 0.75);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(0,0,0,0.48)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, width, height);
+
       ctx.restore();
     };
-
-    renderOnceRef.current = () => drawFrame(performance.now() / 1000, progressRef.current);
 
     if (onCaptureReady) {
       onCaptureReady(() => {
@@ -953,7 +1132,6 @@ export default function AsciiBloomCanvas({
 
         octx.fillStyle = bgHex;
         octx.fillRect(0, 0, out.width, out.height);
-
         const scale = Math.min(out.width / canvas.width, (out.height * 0.78) / canvas.height);
         const dw = canvas.width * scale;
         const dh = canvas.height * scale;
@@ -969,9 +1147,7 @@ export default function AsciiBloomCanvas({
         octx.font = 'italic 400 44px "Playfair Display", Georgia, serif';
         octx.fillStyle = 'rgba(255,255,255,0.95)';
         const qLines = wrapLines(octx, `“${quote}”`, 860);
-        qLines.slice(0, 3).forEach((ln, idx) => {
-          octx.fillText(ln, 540, 1665 + idx * 58);
-        });
+        qLines.slice(0, 3).forEach((ln, idx) => octx.fillText(ln, 540, 1665 + idx * 58));
         octx.font = '500 22px "JetBrains Mono", monospace';
         octx.fillStyle = 'rgba(255,255,255,0.38)';
         octx.fillText('THEFLOWLABS.ONLINE', 540, 1855);
@@ -985,6 +1161,9 @@ export default function AsciiBloomCanvas({
 
     let rafId = 0;
     let last = performance.now();
+    let lastUiSync = 0;
+    let fpsFrames = 0;
+    let fpsLast = last;
     const cycleSec = mode === 'ascii_heart' ? 24 : mode === 'ascii_letter' ? 20 : 14;
 
     const loop = (now: number) => {
@@ -995,9 +1174,26 @@ export default function AsciiBloomCanvas({
       if (isPlayingRef.current) {
         const next = Math.min(1, progressRef.current + dt / cycleSec);
         progressRef.current = next;
-        onProgressChange?.(next);
+        // Throttle React state sync to ~15Hz so controls stay razor-responsive
+        if (now - lastUiSync > 66 || next >= 1) {
+          lastUiSync = now;
+          onProgressChange?.(next);
+        }
       }
+
       drawFrame(now / 1000, progressRef.current);
+
+      fpsFrames++;
+      if (now - fpsLast >= 1000) {
+        onMetrics?.({
+          fps: fpsFrames,
+          particles: mode === 'ascii_heart' ? heartCells.length : cols * rows,
+          cols,
+          rows,
+        });
+        fpsFrames = 0;
+        fpsLast = now;
+      }
     };
 
     rafId = requestAnimationFrame(loop);
@@ -1005,6 +1201,10 @@ export default function AsciiBloomCanvas({
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('deviceorientation', handleOrientation);
+      canvas.removeEventListener('pointermove', handlePointerMove);
+      canvas.removeEventListener('pointerleave', handlePointerLeave);
+      canvas.removeEventListener('pointerdown', handlePointerDown);
     };
   }, [
     mode,
@@ -1021,7 +1221,9 @@ export default function AsciiBloomCanvas({
     themeMeta.tint,
     themeMeta.stemTint,
     onCaptureReady,
+    onFoley,
     onLog,
+    onMetrics,
     onProgressChange,
   ]);
 
@@ -1029,7 +1231,10 @@ export default function AsciiBloomCanvas({
     <div
       ref={containerRef}
       className={`relative w-full h-full overflow-hidden ${className}`}
-      style={{ backgroundColor: mode === 'ascii_heart' && theme === 'default' ? '#050305' : themeMeta.bgHex, touchAction: 'none' }}
+      style={{
+        backgroundColor: mode === 'ascii_heart' && theme === 'default' ? '#050305' : themeMeta.bgHex,
+        touchAction: 'none',
+      }}
     >
       <canvas ref={canvasRef} className="block w-full h-full" />
     </div>
