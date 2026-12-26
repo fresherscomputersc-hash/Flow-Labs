@@ -33,7 +33,7 @@ export interface StyleOptionMeta {
 }
 
 export const STYLE_OPTIONS: StyleOptionMeta[] = [
-  { id: 'classic_rose', label: 'Classic Rose', shortLabel: 'Classic Rose', hint: 'Real velvet flower & photo' },
+  { id: 'classic_rose', label: 'Classic Rose', shortLabel: 'Classic Rose', hint: '32-lang rose + real photo' },
   { id: 'ascii_letter', label: 'Letter → Rose', shortLabel: 'Letter → Rose', hint: 'ASCII envelope & rose' },
   { id: 'ascii_heart', label: 'Heart Morph', shortLabel: 'Heart Morph', hint: 'ASCII heart + 32 langs' },
   { id: 'ascii_portrait', label: 'Photo Portrait', shortLabel: 'Photo Portrait', hint: 'Photo to crisp ASCII' },
