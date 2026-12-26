@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Volume2 } from 'lucide-react';
+import { Volume2, X } from 'lucide-react';
 import {
   BLOOM_THEMES,
   FLOWERS,
@@ -500,6 +500,7 @@ export default function BloomCanvas({
   const lastPhaseRef = useRef<BloomPhase | null>(null);
   const [hasPhotoLoaded, setHasPhotoLoaded] = useState(false);
   const [speakingLang, setSpeakingLang] = useState<string | null>(null);
+  const [readDismissed, setReadDismissed] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1234,12 +1235,19 @@ export default function BloomCanvas({
       )}
 
       {/* Read Phase: Clickable Multilingual Spotlight Card (Web Speech voiceover) */}
-      {showOverlays && currentPhase === 'read' && (
+      {showOverlays && currentPhase === 'read' && !readDismissed && (
         <div className="absolute inset-x-3 sm:inset-x-4 bottom-24 sm:bottom-28 flex justify-center z-10 pointer-events-none">
           <div className="pointer-events-auto max-w-xl w-full rounded-2xl border border-white/10 bg-[#0c0c10]/82 backdrop-blur-md px-3.5 sm:px-5 py-3 sm:py-4 shadow-2xl">
             <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono uppercase tracking-[0.18em] text-white/50 mb-2.5">
-              <span>Tap to listen</span>
-              <span>{preset.phrases.length} Languages</span>
+              <span>Tap to listen · {preset.phrases.length} Languages</span>
+              <button
+                type="button"
+                onClick={() => setReadDismissed(true)}
+                aria-label="Close languages card"
+                className="inline-flex items-center justify-center w-6 h-6 rounded-full border border-white/15 bg-white/5 hover:bg-white/15 text-white/75 hover:text-white transition"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {featuredPhrases.map((item) => {

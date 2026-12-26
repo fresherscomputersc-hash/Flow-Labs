@@ -1,21 +1,12 @@
 'use client';
 
 import React, { Suspense, useEffect, useState } from 'react';
-import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { ArrowRight, Plus, Sparkles } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { FLOWERS, isAsciiStyle, type BloomShareRecord } from '@/lib/bloom-data';
-
-const BloomCanvas = dynamic(() => import('@/components/bloom/BloomCanvas'), {
-  ssr: false,
-  loading: () => <div className="w-full h-full bg-[#050507]" />,
-});
-
-const AsciiBloomCanvas = dynamic(() => import('@/components/bloom/AsciiBloomCanvas'), {
-  ssr: false,
-  loading: () => <div className="w-full h-full bg-[#050305]" />,
-});
+import AsciiBloomCanvas from '@/components/bloom/AsciiBloomCanvas';
+import ClassicBloomCanvas from '@/components/bloom/ClassicBloomCanvas';
+import { FLOWERS, isClassicStyle, normalizeToAsciiMode, type BloomShareRecord } from '@/lib/bloom-data';
 
 interface GardenRow {
   id: string;
@@ -61,8 +52,8 @@ function GardenViewerInner() {
 
       setGarden(gRow as GardenRow);
       document.title = gRow.title
-        ? `${gRow.title} — 3D Garden · The Flow Labs`
-        : '3D Bouquet Garden — The Flow Labs';
+        ? `${gRow.title} — Garden · The Flow Labs`
+        : 'Bouquet Garden — The Flow Labs';
 
       const { data: shareRows } = await supabase
         .from('bloom_shares')
@@ -115,34 +106,29 @@ function GardenViewerInner() {
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden bg-[#050507] text-white">
       {activeBloom ? (
-        isAsciiStyle(activeBloom.animation_style) ? (
+        isClassicStyle(activeBloom.animation_style) ? (
+          <ClassicBloomCanvas
+            key={activeBloom.id}
+            messageType={activeBloom.message_type}
+            photoUrl={activeBloom.photo_url}
+            recipientName={activeBloom.recipient_name || garden.recipient_name}
+            senderName={activeBloom.sender_name}
+            customNote={activeBloom.custom_note}
+            progress={0.8}
+            isPlaying
+          />
+        ) : (
           <AsciiBloomCanvas
             key={activeBloom.id}
-            mode={activeBloom.animation_style}
+            mode={normalizeToAsciiMode(activeBloom.animation_style)}
             messageType={activeBloom.message_type}
-            theme={activeBloom.theme ?? 'default'}
+            theme="default"
             photoUrl={activeBloom.photo_url}
             recipientName={activeBloom.recipient_name || garden.recipient_name}
             senderName={activeBloom.sender_name}
             customNote={activeBloom.custom_note}
             progress={0.85}
             isPlaying
-          />
-        ) : (
-          <BloomCanvas
-            key={activeBloom.id}
-            flowerType={activeBloom.flower_type}
-            messageType={activeBloom.message_type}
-            animationStyle={activeBloom.animation_style}
-            theme={activeBloom.theme ?? 'default'}
-            photoUrl={activeBloom.photo_url}
-            photoUrl2={activeBloom.photo_url_2}
-            recipientName={activeBloom.recipient_name || garden.recipient_name}
-            senderName={activeBloom.sender_name}
-            customNote={activeBloom.custom_note}
-            progress={0.72}
-            isPlaying
-            showOverlays
           />
         )
       ) : (
@@ -167,12 +153,9 @@ function GardenViewerInner() {
         </div>
       )}
 
-      {/* Top Garden Header */}
       <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         <div className="pointer-events-auto rounded-full border border-white/10 bg-[#0c0c10]/75 backdrop-blur-md px-4 py-1.5">
-          <span className="text-xs font-mono text-white/90">
-            {garden.title || 'Group Bouquet'}
-          </span>
+          <span className="text-xs font-mono text-white/90">{garden.title || 'Group Bouquet'}</span>
           <span className="ml-2 text-[11px] font-mono text-white/45">
             {blooms.length} {blooms.length === 1 ? 'bloom' : 'blooms'}
           </span>
@@ -187,7 +170,6 @@ function GardenViewerInner() {
         </a>
       </div>
 
-      {/* Bottom Contributor Selector Ring */}
       {blooms.length > 0 && (
         <div className="absolute bottom-[max(3.25rem,calc(env(safe-area-inset-bottom)+2.5rem))] inset-x-3 sm:inset-x-4 z-20 flex justify-center pointer-events-none">
           <div className="pointer-events-auto flex items-center gap-2 overflow-x-auto max-w-2xl rounded-2xl border border-white/10 bg-[#0c0c10]/78 backdrop-blur-md p-2">
@@ -208,7 +190,7 @@ function GardenViewerInner() {
                     className="w-2.5 h-2.5 rounded-full"
                     style={{ backgroundColor: f?.accent ?? '#f43f5e' }}
                   />
-                  <span>{b.sender_name || f?.name || 'Bloom'}</span>
+                  <span>{b.sender_name || 'Bloom'}</span>
                 </button>
               );
             })}
@@ -216,20 +198,11 @@ function GardenViewerInner() {
         </div>
       )}
 
-      {/* Subtle Flow Labs Virality Footer */}
       <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-4 z-20 flex items-center justify-between text-[10px] font-mono text-white/40 pointer-events-none">
-        <a
-          href="/bloom"
-          className="pointer-events-auto hover:text-white/80 transition"
-        >
-          Craft your own 3D Bloom →
+        <a href="/bloom" className="pointer-events-auto hover:text-white/80 transition">
+          Craft your own Bloom →
         </a>
-        <a
-          href="https://theflowlabs.online"
-          target="_blank"
-          rel="noreferrer"
-          className="pointer-events-auto hover:text-white/80 transition"
-        >
+        <a href="https://theflowlabs.online" target="_blank" rel="noreferrer" className="pointer-events-auto hover:text-white/80 transition">
           Built by The Flow Labs
         </a>
       </div>

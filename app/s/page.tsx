@@ -1,18 +1,13 @@
 'use client';
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
-import { Camera, Flame, Lock, RotateCcw, Send, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { Camera, Flame, Languages, Lock, RotateCcw, Send, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { BloomAudioEngine } from '@/lib/bloom-audio';
 import AsciiBloomCanvas, { type FoleyEvent } from '@/components/bloom/AsciiBloomCanvas';
-import { FLOWERS, isAsciiStyle, type BloomShareRecord } from '@/lib/bloom-data';
-
-const BloomCanvas = dynamic(() => import('@/components/bloom/BloomCanvas'), {
-  ssr: false,
-  loading: () => <div className="w-full h-full bg-[#050507]" />,
-});
+import ClassicBloomCanvas from '@/components/bloom/ClassicBloomCanvas';
+import { isClassicStyle, normalizeToAsciiMode, type BloomShareRecord } from '@/lib/bloom-data';
 
 const REACTION_EMOJIS = ['❤️', '✨', '🥹', '🌸'] as const;
 
@@ -34,24 +29,20 @@ function RecipientExperienceInner() {
   const [notFound, setNotFound] = useState(false);
   const [expired, setExpired] = useState(false);
 
-  // PIN gate state
   const [isLocked, setIsLocked] = useState(false);
   const [pinHint, setPinHint] = useState<string | null>(null);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
-
-  // Time capsule countdown
   const [countdownMs, setCountdownMs] = useState(0);
 
-  // Playback state
   const [opened, setOpened] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [burned, setBurned] = useState(false);
+  const [languagesOpen, setLanguagesOpen] = useState(false);
 
-  // Reaction state
   const [selectedEmoji, setSelectedEmoji] = useState<string>('❤️');
   const [replyNote, setReplyNote] = useState('');
   const [reactionSent, setReactionSent] = useState(false);
@@ -105,10 +96,9 @@ function RecipientExperienceInner() {
           if (row.reveal_at) {
             setCountdownMs(Math.max(0, new Date(row.reveal_at).getTime() - Date.now()));
           }
-          const flowerName = FLOWERS[row.flower_type]?.name ?? 'Bloom';
           document.title = row.recipient_name
-            ? `A ${flowerName} for ${row.recipient_name} — The Flow Labs`
-            : `A ${flowerName} for You — The Flow Labs`;
+            ? `A Bloom for ${row.recipient_name} — The Flow Labs`
+            : 'A Bloom for You — The Flow Labs';
         }
       }
       setLoading(false);
@@ -119,7 +109,6 @@ function RecipientExperienceInner() {
     };
   }, [searchParams]);
 
-  // Countdown tick for time capsule
   useEffect(() => {
     if (countdownMs <= 0) return;
     const id = window.setInterval(() => {
@@ -141,7 +130,6 @@ function RecipientExperienceInner() {
     }
   }, [progress, isPlaying]);
 
-  // Burn-after-reading when closing tab after finale completes
   useEffect(() => {
     if (!record?.burn_after_read || !slug || progress < 0.96 || burnTriggeredRef.current) return;
     const triggerBurn = () => {
@@ -197,11 +185,10 @@ function RecipientExperienceInner() {
       } else {
         engine.startPreset('velvet_pad');
       }
-
       if (record.voice_note_url) {
         window.setTimeout(() => {
           engine.playVoiceNote(record.voice_note_url!);
-        }, 900);
+        }, 700);
       }
     }
   };
@@ -210,11 +197,6 @@ function RecipientExperienceInner() {
     const next = !isMuted;
     setIsMuted(next);
     audioRef.current?.setMuted(next);
-  };
-
-  const handleReplay = () => {
-    setProgress(0);
-    setIsPlaying(true);
   };
 
   const handleBurnNow = async () => {
@@ -249,20 +231,16 @@ function RecipientExperienceInner() {
     }
   };
 
-  const getAudioEnergy = useCallback(() => {
-    return audioRef.current?.getEnergy() ?? 0;
+  const getAudioEnergy = useCallback(() => audioRef.current?.getEnergy() ?? 0, []);
+  const handleCaptureReady = useCallback((fn: () => void) => {
+    captureFnRef.current = fn;
   }, []);
-
   const handleFoley = useCallback((event: FoleyEvent) => {
     const engine = audioRef.current;
     if (!engine) return;
     if (event === 'paper_rustle') engine.playPaperRustle();
     else if (event === 'seal_shatter') engine.playSealShatter();
     else if (event === 'bloom_shimmer') engine.playBloomShimmer();
-  }, []);
-
-  const handleCaptureReady = useCallback((fn: () => void) => {
-    captureFnRef.current = fn;
   }, []);
 
   if (loading) {
@@ -279,10 +257,7 @@ function RecipientExperienceInner() {
     return (
       <div className="h-[100dvh] w-full bg-[#0A0A0A] text-white flex flex-col items-center justify-center px-6 text-center">
         <Flame className="w-6 h-6 text-amber-400/80 mb-4" />
-        <h1
-          className="text-2xl sm:text-3xl text-white/90 italic mb-2"
-          style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
-        >
+        <h1 className="text-2xl sm:text-3xl text-white/90 italic mb-2" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
           This bloom has returned to dust
         </h1>
         <p className="text-sm text-white/50 max-w-sm">
@@ -296,19 +271,13 @@ function RecipientExperienceInner() {
     return (
       <div className="h-[100dvh] w-full bg-[#0A0A0A] text-white flex flex-col items-center justify-center px-6 text-center">
         <p className="text-xs font-mono uppercase tracking-[0.25em] text-white/40 mb-3">Expired</p>
-        <h1
-          className="text-2xl sm:text-3xl text-white/90 italic mb-2"
-          style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
-        >
+        <h1 className="text-2xl sm:text-3xl text-white/90 italic mb-2" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
           This bloom has faded
         </h1>
         <p className="text-sm text-white/50 max-w-sm mb-8">
           Its scheduled lifetime has ended and its media has been cleared.
         </p>
-        <a
-          href="https://theflowlabs.online"
-          className="text-xs font-mono text-white/55 hover:text-white transition"
-        >
+        <a href="https://theflowlabs.online" className="text-xs font-mono text-white/55 hover:text-white transition">
           theflowlabs.online
         </a>
       </div>
@@ -319,16 +288,9 @@ function RecipientExperienceInner() {
     return (
       <div className="h-[100dvh] w-full bg-[#0A0A0A] text-white flex flex-col items-center justify-center px-6 text-center">
         <p className="text-xs font-mono uppercase tracking-[0.25em] text-white/40 mb-3">404 · Not Found</p>
-        <h1 className="text-xl sm:text-2xl font-medium text-white/90 mb-2">
-          This bloom could not be found
-        </h1>
-        <p className="text-sm text-white/50 max-w-sm mb-8">
-          The link may have expired or been mistyped.
-        </p>
-        <a
-          href="https://theflowlabs.online"
-          className="text-xs font-mono text-white/55 hover:text-white transition"
-        >
+        <h1 className="text-xl sm:text-2xl font-medium text-white/90 mb-2">This bloom could not be found</h1>
+        <p className="text-sm text-white/50 max-w-sm mb-8">The link may have expired or been mistyped.</p>
+        <a href="https://theflowlabs.online" className="text-xs font-mono text-white/55 hover:text-white transition">
           theflowlabs.online
         </a>
       </div>
@@ -341,10 +303,7 @@ function RecipientExperienceInner() {
         <div className="w-12 h-12 rounded-full border border-white/15 bg-white/[0.04] flex items-center justify-center mb-6">
           <Lock className="w-5 h-5 text-rose-300" />
         </div>
-        <h1
-          className="text-2xl sm:text-3xl text-white/95 italic mb-2"
-          style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
-        >
+        <h1 className="text-2xl sm:text-3xl text-white/95 italic mb-2" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
           This bloom is locked
         </h1>
         {pinHint && <p className="text-xs font-mono text-white/55 mb-6">Hint: {pinHint}</p>}
@@ -373,13 +332,8 @@ function RecipientExperienceInner() {
     return (
       <div className="h-[100dvh] w-full bg-[#050507] text-white flex flex-col items-center justify-center px-6 text-center">
         <Sparkles className="w-6 h-6 text-rose-300 animate-pulse mb-6" />
-        <p className="text-xs font-mono uppercase tracking-[0.25em] text-white/45 mb-2">
-          Time-Capsule Bloom
-        </p>
-        <h1
-          className="text-2xl sm:text-3xl text-white/95 italic mb-6"
-          style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
-        >
+        <p className="text-xs font-mono uppercase tracking-[0.25em] text-white/45 mb-2">Time-Capsule Bloom</p>
+        <h1 className="text-2xl sm:text-3xl text-white/95 italic mb-6" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
           {record.recipient_name ? `Waiting to open for ${record.recipient_name}` : 'Waiting for the right moment'}
         </h1>
         <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-6 py-4 font-mono text-xl sm:text-3xl tracking-widest text-white">
@@ -389,13 +343,13 @@ function RecipientExperienceInner() {
     );
   }
 
+  const resolvedMode = normalizeToAsciiMode(record.animation_style);
+
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden bg-[#050507] text-white">
-      {isAsciiStyle(record.animation_style) ? (
-        <AsciiBloomCanvas
-          mode={record.animation_style}
+      {isClassicStyle(record.animation_style) ? (
+        <ClassicBloomCanvas
           messageType={record.message_type}
-          theme={record.theme ?? 'default'}
           photoUrl={record.photo_url}
           recipientName={record.recipient_name}
           senderName={record.sender_name}
@@ -406,15 +360,15 @@ function RecipientExperienceInner() {
           onCaptureReady={handleCaptureReady}
           onFoley={handleFoley}
           onProgressChange={setProgress}
+          showLanguagesOverlay={languagesOpen}
+          onCloseLanguagesOverlay={() => setLanguagesOpen(false)}
         />
       ) : (
-        <BloomCanvas
-          flowerType={record.flower_type}
+        <AsciiBloomCanvas
+          mode={resolvedMode}
           messageType={record.message_type}
-          animationStyle={record.animation_style}
-          theme={record.theme ?? 'default'}
+          theme="default"
           photoUrl={record.photo_url}
-          photoUrl2={record.photo_url_2}
           recipientName={record.recipient_name}
           senderName={record.sender_name}
           customNote={record.custom_note}
@@ -422,8 +376,10 @@ function RecipientExperienceInner() {
           isPlaying={isPlaying}
           getAudioEnergy={getAudioEnergy}
           onCaptureReady={handleCaptureReady}
+          onFoley={handleFoley}
           onProgressChange={setProgress}
-          showOverlays={opened}
+          showLanguagesOverlay={languagesOpen}
+          onCloseLanguagesOverlay={() => setLanguagesOpen(false)}
         />
       )}
 
@@ -431,17 +387,13 @@ function RecipientExperienceInner() {
       {!opened && (
         <button
           onClick={handleOpen}
-          className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#050507]/80 backdrop-blur-md px-6 text-center cursor-pointer transition hover:bg-[#050507]/70"
+          className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#050507]/82 backdrop-blur-md px-6 text-center cursor-pointer transition hover:bg-[#050507]/72"
         >
           <div className="w-12 h-12 rounded-full border border-white/15 bg-white/[0.04] flex items-center justify-center mb-6 shadow-2xl">
             <Sparkles className="w-5 h-5 text-rose-300 animate-pulse" />
           </div>
-
           {record.recipient_name && (
-            <p
-              className="text-2xl sm:text-4xl text-white/95 italic mb-2"
-              style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
-            >
+            <p className="text-2xl sm:text-4xl text-white/95 italic mb-2" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
               For {record.recipient_name}
             </p>
           )}
@@ -451,31 +403,38 @@ function RecipientExperienceInner() {
             </p>
           )}
           {!record.recipient_name && !record.sender_name && (
-            <p
-              className="text-2xl sm:text-3xl text-white/95 italic mb-8"
-              style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
-            >
+            <p className="text-2xl sm:text-3xl text-white/95 italic mb-8" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
               A bloom crafted for you
             </p>
           )}
-
           {record.burn_after_read && (
             <p className="mb-4 text-[11px] font-mono text-amber-300/80 flex items-center gap-1.5">
               <Flame className="w-3.5 h-3.5" />
               One-time bloom · disappears after viewing
             </p>
           )}
-
           <span className="rounded-full border border-white/20 bg-white/[0.06] px-6 py-2.5 text-xs font-mono uppercase tracking-[0.2em] text-white/90">
             Tap anywhere to begin
           </span>
         </button>
       )}
 
-      {/* Minimal Recipient Controls */}
+      {/* Minimal Recipient Controls (Zero Editor UI) */}
       {opened && (
         <>
           <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 sm:top-4 sm:right-4 z-20 flex items-center gap-2">
+            <button
+              onClick={() => setLanguagesOpen((v) => !v)}
+              aria-label="Listen in 32 languages"
+              title="Tap to listen (32 Languages)"
+              className={`p-2.5 rounded-full border backdrop-blur-md transition ${
+                languagesOpen
+                  ? 'border-white/50 bg-white text-[#050507]'
+                  : 'border-white/10 bg-[#0c0c10]/70 text-white/80 hover:text-white'
+              }`}
+            >
+              <Languages className="w-4 h-4" />
+            </button>
             <button
               onClick={() => captureFnRef.current?.()}
               aria-label="Save as wallpaper"
@@ -492,7 +451,10 @@ function RecipientExperienceInner() {
               {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
             <button
-              onClick={handleReplay}
+              onClick={() => {
+                setProgress(0);
+                setIsPlaying(true);
+              }}
               aria-label="Replay bloom"
               className="p-2.5 rounded-full border border-white/10 bg-[#0c0c10]/70 backdrop-blur-md text-white/80 hover:text-white transition"
             >
@@ -509,7 +471,6 @@ function RecipientExperienceInner() {
             )}
           </div>
 
-          {/* Finale Spark Reaction Bar */}
           {progress >= 0.94 && (
             <div className="absolute bottom-[max(3.25rem,calc(env(safe-area-inset-bottom)+2.5rem))] left-1/2 -translate-x-1/2 z-20 w-[min(92vw,360px)]">
               {reactionSent ? (
@@ -561,7 +522,7 @@ function RecipientExperienceInner() {
               href="/bloom"
               className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-4 z-20 text-[10px] font-mono tracking-wider text-white/55 hover:text-white transition"
             >
-              Craft your own 3D Bloom →
+              Craft your own Bloom →
             </a>
           )}
 
@@ -571,7 +532,7 @@ function RecipientExperienceInner() {
             rel="noreferrer"
             className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-4 z-20 text-[10px] font-mono tracking-wider text-white/35 hover:text-white/70 transition"
           >
-            Built by The Flow Labs
+            theflowlabs.online
           </a>
         </>
       )}

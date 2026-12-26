@@ -1,6 +1,7 @@
 export type FlowerType = 'rose' | 'sunflower' | 'lotus' | 'sakura';
 export type MessageType = 'love' | 'sorry' | 'miss_you' | 'thank_you';
 export type AnimationStyle =
+  | 'classic_rose'
   | 'typographic'
   | 'constellation'
   | 'ascii_heart'
@@ -9,24 +10,33 @@ export type AnimationStyle =
 
 export type AsciiMode = 'ascii_heart' | 'ascii_letter' | 'ascii_portrait';
 
+export function isClassicStyle(style: AnimationStyle | string | null | undefined): boolean {
+  return style === 'classic_rose';
+}
+
 export function isAsciiStyle(style: AnimationStyle | string | null | undefined): style is AsciiMode {
   return style === 'ascii_heart' || style === 'ascii_letter' || style === 'ascii_portrait';
 }
 
+export function normalizeToAsciiMode(style: AnimationStyle | string | null | undefined): AsciiMode {
+  if (style === 'ascii_letter' || style === 'ascii_portrait' || style === 'ascii_heart') {
+    return style;
+  }
+  return style === 'constellation' ? 'ascii_heart' : 'ascii_letter';
+}
+
 export interface StyleOptionMeta {
-  id: AnimationStyle;
+  id: 'classic_rose' | AsciiMode;
   label: string;
   shortLabel: string;
-  group: '3d' | 'ascii';
   hint: string;
 }
 
 export const STYLE_OPTIONS: StyleOptionMeta[] = [
-  { id: 'typographic', label: 'Typographic', shortLabel: 'Typographic', group: '3d', hint: '3D glyph flower' },
-  { id: 'constellation', label: 'Constellation', shortLabel: 'Constellation', group: '3d', hint: '3D star cloud' },
-  { id: 'ascii_heart', label: 'Heart Morph', shortLabel: 'ASCII Heart', group: 'ascii', hint: 'ASCII heart + 30 langs' },
-  { id: 'ascii_letter', label: 'Letter → Rose', shortLabel: 'Letter → Rose', group: 'ascii', hint: 'Envelope opens to rose' },
-  { id: 'ascii_portrait', label: 'ASCII Portrait', shortLabel: 'ASCII Eyes', group: 'ascii', hint: 'Photo to crisp ASCII' },
+  { id: 'classic_rose', label: 'Classic Rose', shortLabel: 'Classic Rose', hint: 'Real velvet flower & photo' },
+  { id: 'ascii_letter', label: 'Letter → Rose', shortLabel: 'Letter → Rose', hint: 'ASCII envelope & rose' },
+  { id: 'ascii_heart', label: 'Heart Morph', shortLabel: 'Heart Morph', hint: 'ASCII heart + 32 langs' },
+  { id: 'ascii_portrait', label: 'Photo Portrait', shortLabel: 'Photo Portrait', hint: 'Photo to crisp ASCII' },
 ];
 export type AudioPreset = 'velvet_pad' | 'celestial_chime' | 'sakura_drone';
 export type BloomPhase = 'bud' | 'stem' | 'bloom' | 'read' | 'finale';
@@ -423,6 +433,8 @@ export const ASCII_TAPESTRY_PHRASES: Record<MessageType, string[]> = {
     'Miluji te',
     'Szeretlek',
     'Te iubesc',
+    'Volim te',
+    'Ljubim te',
   ],
   sorry: [
     "I'm sorry",
@@ -455,6 +467,8 @@ export const ASCII_TAPESTRY_PHRASES: Record<MessageType, string[]> = {
     'Undskyld',
     'Lo sinto',
     'Forgive me',
+    'Oprostite',
+    'Sorye',
   ],
   miss_you: [
     'I miss you',
@@ -487,6 +501,8 @@ export const ASCII_TAPESTRY_PHRASES: Record<MessageType, string[]> = {
     'Jeg savner dig',
     'Khid thueng',
     'Think of you',
+    'Nedostajes mi',
+    'Miss you',
   ],
   thank_you: [
     'Thank you',
@@ -519,28 +535,37 @@ export const ASCII_TAPESTRY_PHRASES: Record<MessageType, string[]> = {
     'Tak skal du have',
     'Khob khun',
     'Grateful for you',
+    'Hvala ti',
+    'Diolch',
   ],
 };
 
-export const ASCII_CORE_WORDS: Record<MessageType, { intro: [string, string]; core: string; letterFallback: string }> = {
+export const ASCII_CORE_WORDS: Record<
+  MessageType,
+  { intro: [string, string]; core: string; heroLine: string; letterFallback: string }
+> = {
   love: {
-    intro: ['I LOVE', 'YOU'],
-    core: 'LOVE YOU',
-    letterFallback: 'My dear, some words fade, but a rose blooms for you.',
+    intro: ['I love', 'you'],
+    core: 'I love you',
+    heroLine: 'I love you',
+    letterFallback: 'Some words fade, but a rose blooms forever for you.',
   },
   sorry: {
-    intro: ["I'M", 'SORRY'],
-    core: 'FORGIVE ME',
+    intro: ["I'm", 'sorry'],
+    core: "I'm sorry",
+    heroLine: "I'm sorry",
     letterFallback: 'Even in silence, every petal carries what words struggle to say.',
   },
   miss_you: {
-    intro: ['I MISS', 'YOU'],
-    core: 'MISS YOU',
+    intro: ['I miss', 'you'],
+    core: 'I miss you',
+    heroLine: 'I miss you',
     letterFallback: 'Distance only measures space; every thought returns to you.',
   },
   thank_you: {
-    intro: ['THANK', 'YOU'],
-    core: 'GRATEFUL',
+    intro: ['Thank', 'you'],
+    core: 'Thank you',
+    heroLine: 'Thank you',
     letterFallback: 'Gratitude is the quietest bloom, yet it stays the longest.',
   },
 };

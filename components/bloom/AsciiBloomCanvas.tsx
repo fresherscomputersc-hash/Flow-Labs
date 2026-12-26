@@ -1,15 +1,19 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Volume2, X } from 'lucide-react';
 import {
   ASCII_CORE_WORDS,
   ASCII_TAPESTRY_PHRASES,
   BLOOM_THEMES,
+  LANG_TO_BCP47,
+  MESSAGE_PRESETS,
   getPhaseFromProgress,
   type AsciiMode,
   type BloomPhase,
   type BloomTheme,
   type MessageType,
+  type PhraseEntry,
 } from '@/lib/bloom-data';
 
 export type FoleyEvent = 'paper_rustle' | 'seal_shatter' | 'bloom_shimmer';
@@ -38,13 +42,17 @@ export interface AsciiBloomCanvasProps {
   onFoley?: (event: FoleyEvent) => void;
   onMetrics?: (metrics: AsciiCanvasMetrics) => void;
   onLog?: (line: string) => void;
+  showLanguagesOverlay?: boolean;
+  onCloseLanguagesOverlay?: () => void;
   className?: string;
 }
 
-const RAMP_RICH = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
-const RAMP_SOFT = ' .,:-~=+*x?%#&BWM@';
-const CELL_ASPECT_ART = 1.65;
-const CELL_ASPECT_PORTRAIT = 1.12; // tight-packed portrait grid, zero dead black gutters
+// Fine crisp glyph ramp for art modes (NO blocky W/M/B noise)
+const RAMP_FINE = ' ·:-+*#@';
+// High-density ramp for photorealistic ASCII Portrait (eyes, lashes, lips)
+const RAMP_PORTRAIT = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
+const CELL_ASPECT_ART = 1.48;
+const CELL_ASPECT_PORTRAIT = 1.02; // ultra-tight grid, zero dead black gutters
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -95,41 +103,46 @@ function heartbeatPulse(timeSec: number, bpm = 72): number {
   return clamp01(beat1 + beat2);
 }
 
-function rasterizeTextMask(lines: string[], cols: number, rows: number, scale = 0.86): Float32Array {
+function heartEq(x: number, y: number): number {
+  return Math.pow(x * x + y * y - 1, 3) - x * x * y * y * y;
+}
+
+function rasterizePhrasePoints(lines: string[], cols: number, rows: number): { r: number; c: number; lum: number }[] {
   const canvas = document.createElement('canvas');
   canvas.width = cols;
   canvas.height = rows;
   const ctx = canvas.getContext('2d');
-  const out = new Float32Array(cols * rows);
-  if (!ctx) return out;
+  if (!ctx) return [];
 
   ctx.clearRect(0, 0, cols, rows);
   ctx.fillStyle = '#fff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  const lineCount = lines.length;
-  const maxLineLen = Math.max(...lines.map((l) => l.length), 1);
-  const fontByWidth = (cols * scale) / (maxLineLen * 0.62);
-  const fontByHeight = (rows * 0.68) / Math.max(lineCount, 1);
-  const fontSize = Math.max(4, Math.min(fontByWidth, fontByHeight));
-  ctx.font = `900 ${fontSize}px "Inter", "Arial Black", system-ui, sans-serif`;
+  const maxLen = Math.max(...lines.map((l) => l.length), 1);
+  const fW = (cols * 0.84) / (maxLen * 0.58);
+  const fH = (rows * 0.52) / Math.max(lines.length, 1);
+  const fSize = Math.max(5, Math.min(fW, fH));
+  ctx.font = `800 ${fSize}px "Inter", system-ui, sans-serif`;
 
   ctx.save();
-  ctx.translate(cols / 2, rows / 2);
+  ctx.translate(cols / 2, rows * 0.46);
   ctx.scale(1, 1 / (CELL_ASPECT_ART * 0.68));
-  const gap = fontSize * 1.18;
   lines.forEach((line, idx) => {
-    const y = (idx - (lineCount - 1) / 2) * gap;
+    const y = (idx - (lines.length - 1) / 2) * fSize * 1.18;
     ctx.fillText(line, 0, y);
   });
   ctx.restore();
 
   const img = ctx.getImageData(0, 0, cols, rows).data;
-  for (let i = 0; i < cols * rows; i++) {
-    out[i] = img[i * 4 + 3] / 255;
+  const pts: { r: number; c: number; lum: number }[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const a = img[(r * cols + c) * 4 + 3] / 255;
+      if (a > 0.25) pts.push({ r, c, lum: a });
+    }
   }
-  return out;
+  return pts;
 }
 
 interface HeartCell {
@@ -146,7 +159,15 @@ interface ParticlePair {
   c1: number;
   swirl: number;
   delay: number;
-  extra: boolean;
+}
+
+interface ScatteredPhrase {
+  text: string;
+  xNorm: number; // normalized inside heart [-1, 1]
+  yNorm: number;
+  depth: number; // 0.35..1.0
+  delay: number;
+  tilt: number;
 }
 
 interface Shockwave {
@@ -176,53 +197,48 @@ function buildProceduralEyesGrid(cols: number, rows: number): PortraitGrid {
 
       let v = 0.08 * Math.exp(-(ny * ny * 3.0 + nx * nx * 0.85));
       for (const side of [-1, 1]) {
-        const ex = (nx - side * 0.42) / 0.30;
-        const ey = (ny - 0.04) / 0.24;
+        const ex = (nx - side * 0.41) / 0.3;
+        const ey = (ny - 0.04) / 0.23;
 
-        // Brow arch
-        const browY = -0.34 + 0.14 * ex * ex + side * 0.04 * ex;
+        const browY = -0.35 + 0.14 * ex * ex + side * 0.04 * ex;
         const brow =
-          Math.exp(-Math.pow((ey + 0.45 - browY * 1.4) / 0.18, 2)) *
-          Math.exp(-Math.pow(ex / 1.15, 2));
-        v += brow * 0.28;
+          Math.exp(-Math.pow((ey + 0.46 - browY * 1.4) / 0.17, 2)) *
+          Math.exp(-Math.pow(ex / 1.16, 2));
+        v += brow * 0.32;
 
-        // Almond eyelids
         const upperLid = 0.56 * (1 - ex * ex);
         const lowerLid = -0.44 * (1 - ex * ex);
         if (Math.abs(ex) < 1.0 && ey < upperLid && ey > lowerLid) {
-          const irisDist = Math.hypot(ex * 1.06, (ey - 0.02) * 1.25);
-          if (irisDist < 0.42) {
-            const ring = Math.exp(-Math.pow((irisDist - 0.34) / 0.08, 2));
+          const irisDist = Math.hypot(ex * 1.06, (ey - 0.02) * 1.24);
+          if (irisDist < 0.43) {
+            const ring = Math.exp(-Math.pow((irisDist - 0.35) / 0.08, 2));
             const catchlight = Math.exp(-Math.pow(Math.hypot(ex + 0.12, ey - 0.13) / 0.075, 2));
-            v = Math.max(v, 0.25 + ring * 0.48 + catchlight * 0.95);
-            if (irisDist < 0.17) v = Math.max(0.06, catchlight * 0.96);
+            v = Math.max(v, 0.28 + ring * 0.5 + catchlight * 0.96);
+            if (irisDist < 0.17) v = Math.max(0.06, catchlight * 0.97);
           } else {
             const edgeFade = smoothstep(0, 0.25, Math.min(upperLid - ey, ey - lowerLid));
-            v = Math.max(v, 0.42 + edgeFade * 0.28);
+            v = Math.max(v, 0.44 + edgeFade * 0.28);
           }
         }
 
-        if (Math.abs(ex) < 1.06) {
-          const lashUpper = Math.exp(-Math.pow((ey - upperLid) / 0.11, 2));
-          const lashLower = Math.exp(-Math.pow((ey - lowerLid) / 0.11, 2));
-          v = Math.max(v, lashUpper * 0.9 + lashLower * 0.38);
-          edge[idx] = Math.max(edge[idx], lashUpper * 0.8 + lashLower * 0.4);
+        if (Math.abs(ex) < 1.07) {
+          const lashUpper = Math.exp(-Math.pow((ey - upperLid) / 0.1, 2));
+          const lashLower = Math.exp(-Math.pow((ey - lowerLid) / 0.1, 2));
+          v = Math.max(v, lashUpper * 0.94 + lashLower * 0.4);
+          edge[idx] = Math.max(edge[idx], lashUpper * 0.85 + lashLower * 0.42);
         }
 
         v +=
           0.16 *
-          Math.exp(-(Math.pow((nx - side * 0.44) / 0.38, 2) + Math.pow((ny - 0.58) / 0.28, 2)));
+          Math.exp(-(Math.pow((nx - side * 0.43) / 0.38, 2) + Math.pow((ny - 0.58) / 0.28, 2)));
       }
-
       v += 0.28 * Math.exp(-Math.pow(nx / 0.085, 2)) * Math.exp(-Math.pow((ny - 0.28) / 0.52, 2));
-
       lum[idx] = clamp01(v);
       rgb[idx * 3] = 244;
       rgb[idx * 3 + 1] = 240;
       rgb[idx * 3 + 2] = 248;
     }
   }
-
   return { cols, rows, lum, edge, rgb };
 }
 
@@ -244,7 +260,7 @@ function sampleImageToHighDensityAscii(
         return;
       }
 
-      const targetAspect = (cols * 1.0) / (rows * CELL_ASPECT_PORTRAIT);
+      const targetAspect = cols / (rows * CELL_ASPECT_PORTRAIT);
       const srcAspect = img.width / Math.max(1, img.height);
       let sx = 0;
       let sy = 0;
@@ -280,7 +296,6 @@ function sampleImageToHighDensityAscii(
         if (l > 10) sample.push(l);
       }
 
-      // Percentile contrast stretch (p5–p98) + gamma 0.85
       sample.sort((a, b) => a - b);
       const lo = sample.length > 20 ? sample[Math.floor(sample.length * 0.05)] : 0;
       const hi = sample.length > 20 ? sample[Math.floor(sample.length * 0.98)] : 255;
@@ -291,7 +306,6 @@ function sampleImageToHighDensityAscii(
         baseLum[i] = Math.pow(clamp01((rawLum[i] - lo) / span), 0.85);
       }
 
-      // Light Sobel edge / sharpening weighting so eyes, lashes, brows & lips stay connected
       const lum = new Float32Array(cols * rows);
       const edge = new Float32Array(cols * rows);
       for (let r = 1; r < rows - 1; r++) {
@@ -311,12 +325,11 @@ function sampleImageToHighDensityAscii(
             baseLum[(r + 1) * cols + (c - 1)] +
             2 * baseLum[(r + 1) * cols + c] +
             baseLum[(r + 1) * cols + (c + 1)];
-          const mag = clamp01(Math.hypot(gx, gy) * 0.45);
+          const mag = clamp01(Math.hypot(gx, gy) * 0.48);
           edge[i] = mag;
-          lum[i] = clamp01(baseLum[i] + mag * 0.22);
+          lum[i] = clamp01(baseLum[i] + mag * 0.24);
         }
       }
-
       resolve({ cols, rows, lum, edge, rgb });
     };
     img.onerror = () => resolve(null);
@@ -358,6 +371,8 @@ export default function AsciiBloomCanvas({
   onFoley,
   onMetrics,
   onLog,
+  showLanguagesOverlay = false,
+  onCloseLanguagesOverlay,
   className = '',
 }: AsciiBloomCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -368,6 +383,7 @@ export default function AsciiBloomCanvas({
   const lastPhaseRef = useRef<BloomPhase | null>(null);
   const lastFoleyRef = useRef<string>('');
   const portraitCacheRef = useRef<PortraitGrid | null>(null);
+  const [speakingLang, setSpeakingLang] = useState<string | null>(null);
 
   useEffect(() => {
     progressRef.current = progress;
@@ -381,10 +397,20 @@ export default function AsciiBloomCanvas({
     getAudioEnergyRef.current = getAudioEnergy;
   }, [getAudioEnergy]);
 
+  useEffect(() => {
+    if (!showLanguagesOverlay) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseLanguagesOverlay?.();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showLanguagesOverlay, onCloseLanguagesOverlay]);
+
   const currentPhase = useMemo(() => getPhaseFromProgress(progress), [progress]);
   const themeMeta = BLOOM_THEMES[theme];
   const coreWords = ASCII_CORE_WORDS[messageType];
   const tapestry = ASCII_TAPESTRY_PHRASES[messageType];
+  const preset = MESSAGE_PRESETS[messageType];
 
   useEffect(() => {
     onPhaseChange?.(currentPhase);
@@ -396,13 +422,26 @@ export default function AsciiBloomCanvas({
       'vibrate' in navigator
     ) {
       try {
-        navigator.vibrate(currentPhase === 'finale' ? [20, 80, 28] : [14, 55, 14]);
+        navigator.vibrate(currentPhase === 'finale' ? [18, 70, 24] : [12, 50, 12]);
       } catch {
-        // Ignore blocked vibrate
+        // Ignore
       }
     }
     lastPhaseRef.current = currentPhase;
   }, [currentPhase, onPhaseChange]);
+
+  const handleSpeakPhrase = (entry: PhraseEntry) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(entry.text);
+    utter.lang = LANG_TO_BCP47[entry.lang] ?? 'en-US';
+    utter.rate = 0.88;
+    utter.pitch = 1.02;
+    setSpeakingLang(entry.lang);
+    utter.onend = () => setSpeakingLang(null);
+    utter.onerror = () => setSpeakingLang(null);
+    window.speechSynthesis.speak(utter);
+  };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -411,30 +450,31 @@ export default function AsciiBloomCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    // Offscreen half-resolution canvas for REAL additive bloom pass
+    const bloomCanvas = document.createElement('canvas');
+    const bctx = bloomCanvas.getContext('2d');
+
     let width = container.clientWidth || window.innerWidth;
     let height = container.clientHeight || window.innerHeight;
     let isMobile = width < 768;
     let dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
-
     const isPortraitMode = mode === 'ascii_portrait';
     const cellAspect = isPortraitMode ? CELL_ASPECT_PORTRAIT : CELL_ASPECT_ART;
 
-    let cols = 88;
-    let rows = 44;
+    let cols = 92;
+    let rows = 46;
     let cellW = 10;
-    let cellH = 16;
+    let cellH = 15;
     let originX = 0;
     let originY = 0;
     let fontSize = 13;
 
-    let introMask: Float32Array = new Float32Array(0);
-    let coreMask: Float32Array = new Float32Array(0);
+    let phrasePts: { r: number; c: number; lum: number }[] = [];
     let heartCells: HeartCell[] = [];
-    let heartMap: Float32Array = new Float32Array(0);
     let particlePairs: ParticlePair[] = [];
-    let tapestryRows: { r: number; cStart: number; text: string; delay: number }[] = [];
+    let scatteredPhrases: ScatteredPhrase[] = [];
     let stars: { x: number; y: number; phase: number; size: number }[] = [];
-    let sealEmbers: { angle: number; speed: number; size: number; phase: number }[] = [];
+    let embers: { angle: number; speed: number; size: number; phase: number }[] = [];
 
     const pointer = { x: -9999, y: -9999, nx: 0, ny: 0 };
     const gyro = { x: 0, y: 0 };
@@ -443,19 +483,20 @@ export default function AsciiBloomCanvas({
     const bgHex =
       mode === 'ascii_heart' ? (theme === 'default' ? '#050305' : themeMeta.bgHex) : themeMeta.bgHex;
 
-    const paletteStops: [[number, number, number], [number, number, number], [number, number, number]] =
+    const heartStops: [[number, number, number], [number, number, number], [number, number, number]] =
       themeMeta.tint
         ? [hexToRgb(themeMeta.tint[0]), hexToRgb(themeMeta.tint[1]), hexToRgb(themeMeta.tint[2])]
-        : mode === 'ascii_heart'
-          ? [hexToRgb('#fda4af'), hexToRgb('#f43f5e'), hexToRgb('#db2777')]
-          : mode === 'ascii_letter'
-            ? [hexToRgb('#fef3c7'), hexToRgb('#f59e0b'), hexToRgb('#b45309')]
-            : [hexToRgb('#cbd5e1'), hexToRgb('#f1f5f9'), hexToRgb('#ffffff')];
+        : [hexToRgb('#881337'), hexToRgb('#f43f5e'), hexToRgb('#fda4af')];
+
+    const envStops: [[number, number, number], [number, number, number], [number, number, number]] =
+      themeMeta.tint
+        ? [hexToRgb(themeMeta.tint[0]), hexToRgb(themeMeta.tint[1]), hexToRgb(themeMeta.tint[2])]
+        : [hexToRgb('#92400e'), hexToRgb('#eab308'), hexToRgb('#f5d08a')];
 
     const roseStops: [[number, number, number], [number, number, number], [number, number, number]] =
       themeMeta.tint
         ? [hexToRgb(themeMeta.tint[0]), hexToRgb(themeMeta.tint[1]), hexToRgb(themeMeta.tint[2])]
-        : [hexToRgb('#881337'), hexToRgb('#e11d48'), hexToRgb('#fda4af')];
+        : [hexToRgb('#450a1a'), hexToRgb('#e11d48'), hexToRgb('#fecdd3')];
 
     const stemRgb: [number, number, number] = themeMeta.stemTint
       ? hexToRgb(themeMeta.stemTint)
@@ -472,115 +513,109 @@ export default function AsciiBloomCanvas({
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
 
+      // Half-resolution bloom buffer
+      bloomCanvas.width = Math.max(1, Math.floor(width * 0.5));
+      bloomCanvas.height = Math.max(1, Math.floor(height * 0.5));
+
       if (isPortraitMode) {
-        // High-density tight-packed grid (180–220 cols desktop, ~120 cols mobile)
-        const targetCols = isMobile ? 120 : Math.min(220, Math.max(180, Math.floor(width / 5.5)));
-        const availW = width * (isMobile ? 0.96 : 0.86);
-        const availH = height * (isMobile ? 0.72 : 0.82);
-        cellW = Math.max(3.2, availW / targetCols);
-        cellH = cellW * cellAspect;
-        cols = Math.max(80, Math.floor(availW / cellW));
-        rows = Math.max(50, Math.min(120, Math.floor(availH / cellH)));
-        fontSize = Math.max(5.5, cellH * 1.14);
-      } else {
-        const targetCols = isMobile ? 60 : 92;
-        const availW = width * (isMobile ? 0.96 : 0.88);
+        const targetCols = isMobile ? 128 : Math.min(220, Math.max(180, Math.floor(width / 5.2)));
+        const availW = width * (isMobile ? 0.96 : 0.84);
         const availH = height * (isMobile ? 0.68 : 0.78);
-        cellW = Math.max(5.5, Math.min(14, availW / targetCols));
+        cellW = Math.max(3.0, availW / targetCols);
         cellH = cellW * cellAspect;
-        cols = Math.max(40, Math.floor(availW / cellW));
-        rows = Math.max(24, Math.min(54, Math.floor(availH / cellH)));
+        cols = Math.max(88, Math.floor(availW / cellW));
+        rows = Math.max(52, Math.min(126, Math.floor(availH / cellH)));
+        fontSize = Math.max(5.5, cellH * 1.18);
+      } else {
+        const targetCols = isMobile ? 64 : 96;
+        const availW = width * (isMobile ? 0.96 : 0.86);
+        const availH = height * (isMobile ? 0.68 : 0.76);
+        cellW = Math.max(5.0, Math.min(13, availW / targetCols));
+        cellH = cellW * cellAspect;
+        cols = Math.max(46, Math.floor(availW / cellW));
+        rows = Math.max(28, Math.min(54, Math.floor(availH / cellH)));
         fontSize = Math.max(8.5, cellH * 0.92);
       }
 
       originX = (width - cols * cellW) / 2;
-      originY = (height - rows * cellH) / 2 - (isMobile ? height * 0.02 : 0);
+      originY = (height - rows * cellH) / 2 + (isMobile ? -height * 0.02 : height * 0.02);
 
-      stars = Array.from({ length: isMobile ? 60 : 110 }, (_, i) => ({
+      stars = Array.from({ length: isMobile ? 55 : 95 }, (_, i) => ({
         x: hash2(i, 1.3) * width,
         y: hash2(i, 7.9) * height,
         phase: hash2(i, 3.1) * Math.PI * 2,
-        size: hash2(i, 5.7) > 0.78 ? 1.8 : 1.1,
+        size: hash2(i, 5.7) > 0.78 ? 1.8 : 1.0,
       }));
 
-      sealEmbers = Array.from({ length: 44 }, (_, i) => ({
-        angle: (i / 44) * Math.PI * 2 + hash2(i, 2.2) * 0.4,
-        speed: 35 + hash2(i, 5.1) * 140,
-        size: 8 + (i % 3) * 3,
+      embers = Array.from({ length: 48 }, (_, i) => ({
+        angle: (i / 48) * Math.PI * 2 + hash2(i, 2.2) * 0.45,
+        speed: 45 + hash2(i, 5.1) * 165,
+        size: 7 + (i % 3) * 3,
         phase: hash2(i, 9.7),
       }));
 
       if (mode === 'ascii_heart') {
-        introMask = rasterizeTextMask(coreWords.intro, cols, rows, 0.88);
-        coreMask = rasterizeTextMask([coreWords.core], cols, rows, 0.8);
+        phrasePts = rasterizePhrasePoints(coreWords.intro, cols, rows);
 
         heartCells = [];
-        heartMap = new Float32Array(cols * rows);
         for (let r = 0; r < rows; r++) {
-          const y = 1.28 - (r / Math.max(1, rows - 1)) * 2.65;
+          const y = 1.24 - (r / Math.max(1, rows - 1)) * 2.58;
           for (let c = 0; c < cols; c++) {
             const x = ((c / Math.max(1, cols - 1)) * 2 - 1) * 1.42;
-            const eq = Math.pow(x * x + y * y - 1, 3) - x * x * y * y * y;
+            const eq = heartEq(x, y);
             if (eq <= 0) {
               const depth = clamp01(-eq * 1.35);
-              const light = clamp01(0.32 + (-x * 0.35 + y * 0.45) * 0.42 + Math.sqrt(depth) * 0.55);
-              heartMap[r * cols + c] = light;
+              // Volumetric upper-lobe specular highlight
+              const spec = Math.exp(-((x + 0.36) * (x + 0.36) + (y - 0.56) * (y - 0.56)) * 3.8);
+              const light = clamp01(0.26 + (-x * 0.25 + y * 0.36) * 0.38 + Math.sqrt(depth) * 0.44 + spec * 0.48);
               heartCells.push({ r, c, lum: light, normDist: clamp01(Math.hypot(x * 0.8, y * 0.8)) });
             }
           }
         }
 
-        const phraseLit: { r: number; c: number }[] = [];
-        for (let r = 0; r < rows; r++) {
-          for (let c = 0; c < cols; c++) {
-            if (introMask[r * cols + c] > 0.32) phraseLit.push({ r, c });
-          }
-        }
-
         particlePairs = [];
-        const total = Math.min(2000, Math.max(phraseLit.length, heartCells.length));
+        const total = Math.min(2000, Math.max(phrasePts.length, heartCells.length));
         for (let i = 0; i < total; i++) {
-          const src = phraseLit.length > 0 ? phraseLit[i % phraseLit.length] : { r: rows / 2, c: cols / 2 };
+          const src = phrasePts.length > 0 ? phrasePts[i % phrasePts.length] : { r: rows / 2, c: cols / 2 };
           const dst = heartCells.length > 0 ? heartCells[(i * 7) % heartCells.length] : { r: rows / 2, c: cols / 2 };
           particlePairs.push({
             r0: src.r,
             c0: src.c,
             r1: dst.r,
             c1: dst.c,
-            swirl: (hash2(i, 2.3) - 0.5) * 18,
-            delay: hash2(i, 9.1) * 0.3,
-            extra: i >= phraseLit.length,
+            swirl: (hash2(i, 2.3) - 0.5) * 16,
+            delay: hash2(i, 9.1) * 0.28,
           });
         }
 
-        tapestryRows = [];
-        let pIdx = 0;
-        const centerBandTop = Math.floor(rows * 0.36);
-        const centerBandBot = Math.floor(rows * 0.58);
-        for (let r = 2; r < rows - 2; r += 2) {
-          if (r >= centerBandTop && r <= centerBandBot) continue;
-          let left = -1;
-          let right = -1;
-          for (let c = 0; c < cols; c++) {
-            if (heartMap[r * cols + c] > 0.05) {
-              if (left === -1) left = c;
-              right = c;
-            }
-          }
-          if (left === -1 || right - left < 12) continue;
-          const span = right - left - 2;
-          const phrase = tapestry[pIdx % tapestry.length];
-          if (phrase.length <= span) {
-            const cStart = left + 1 + Math.floor((span - phrase.length) / 2);
-            tapestryRows.push({ r, cStart, text: phrase, delay: pIdx * 0.03 });
-            pIdx++;
-          } else {
-            const shortP = tapestry[(pIdx + 1) % tapestry.length].slice(0, span);
-            if (shortP.length >= 6) {
-              tapestryRows.push({ r, cStart: left + 1, text: shortP, delay: pIdx * 0.03 });
-              pIdx++;
-            }
-          }
+        // Organically scatter all 32 multilingual phrases across the FULL interior heart volume
+        // (leaving clean center pocket around (0, 0.08) for the hero phrase!)
+        scatteredPhrases = [];
+        let attempts = 0;
+        let idx = 0;
+        while (scatteredPhrases.length < tapestry.length && attempts < 1400) {
+          attempts++;
+          const rx = (hash2(attempts, 1.7) * 2 - 1) * 1.12;
+          const ry = (hash2(attempts, 4.9) * 2 - 1) * 1.05;
+          // Inside heart with comfortable padding
+          if (heartEq(rx * 1.14, ry * 1.14) > -0.06) continue;
+          // Keep clean breathing room around the center hero phrase
+          if (Math.abs(rx) < 0.42 && ry > -0.14 && ry < 0.34) continue;
+          // Avoid tight stacking onto same spot
+          const tooClose = scatteredPhrases.some(
+            (sp) => Math.hypot((sp.xNorm - rx) * 0.9, (sp.yNorm - ry) * 1.55) < 0.24
+          );
+          if (tooClose) continue;
+
+          scatteredPhrases.push({
+            text: tapestry[idx % tapestry.length],
+            xNorm: rx,
+            yNorm: ry,
+            depth: 0.42 + hash2(attempts, 8.3) * 0.58,
+            delay: (idx / tapestry.length) * 0.55,
+            tilt: (hash2(attempts, 6.1) - 0.5) * 0.08,
+          });
+          idx++;
         }
       }
 
@@ -589,7 +624,7 @@ export default function AsciiBloomCanvas({
           void sampleImageToHighDensityAscii(photoUrl, cols, rows).then((grid) => {
             if (grid) {
               portraitCacheRef.current = grid;
-              onLog?.(`ascii-portrait: ${grid.cols}×${grid.rows} tight grid (p5-p98 + Sobel)`);
+              onLog?.(`ascii-portrait: ${grid.cols}×${grid.rows} (p5-p98 + Sobel)`);
             }
           });
         } else {
@@ -599,7 +634,7 @@ export default function AsciiBloomCanvas({
     };
 
     rebuildGrid();
-    onLog?.(`ascii: booted ${mode} (${cols}×${rows})`);
+    onLog?.(`studio: ${mode} (${cols}×${rows})`);
 
     const handleResize = () => rebuildGrid();
     window.addEventListener('resize', handleResize);
@@ -623,7 +658,6 @@ export default function AsciiBloomCanvas({
         born: performance.now() / 1000,
       });
       if (shockwaves.length > 4) shockwaves.shift();
-
       const doe = DeviceOrientationEvent as unknown as {
         requestPermission?: () => Promise<'granted' | 'denied'>;
       };
@@ -642,73 +676,67 @@ export default function AsciiBloomCanvas({
     canvas.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('deviceorientation', handleOrientation, { passive: true });
 
-    const drawCharWithPhysics = (
+    const drawGlyph = (
       ch: string,
-      r: number,
-      c: number,
+      px: number,
+      py: number,
       color: string,
       alpha: number,
-      nowSec: number,
-      extraX = 0,
-      extraY = 0
+      nowSec: number
     ) => {
       if (alpha <= 0.03 || ch === ' ') return;
-      let px = originX + (c + 0.5) * cellW + extraX;
-      let py = originY + (r + 0.5) * cellH + extraY;
+      let fx = px;
+      let fy = py;
 
-      // Magnetic cursor parting (spring-damper feel)
       if (pointer.x > -1000 && !isPortraitMode) {
-        const dx = px - pointer.x;
-        const dy = py - pointer.y;
+        const dx = fx - pointer.x;
+        const dy = fy - pointer.y;
         const d2 = dx * dx + dy * dy;
-        const rad = 95;
-        if (d2 < rad * rad && d2 > 1) {
+        if (d2 < 8500 && d2 > 1) {
           const d = Math.sqrt(d2);
-          const push = (1 - d / rad) * 18;
-          px += (dx / d) * push;
-          py += (dy / d) * push;
+          const push = (1 - d / 92) * 16;
+          fx += (dx / d) * push;
+          fy += (dy / d) * push;
         }
       }
 
-      // Tap shockwave ripple
       for (let i = 0; i < shockwaves.length; i++) {
         const sw = shockwaves[i];
         const age = nowSec - sw.born;
-        if (age < 0 || age > 1.2) continue;
-        const dx = px - sw.x;
-        const dy = py - sw.y;
+        if (age < 0 || age > 1.1) continue;
+        const dx = fx - sw.x;
+        const dy = fy - sw.y;
         const d = Math.hypot(dx, dy) + 0.001;
-        const waveR = age * 360;
-        const ring = Math.exp(-Math.pow((d - waveR) / 38, 2)) * (1 - age / 1.2);
+        const ring = Math.exp(-Math.pow((d - age * 340) / 36, 2)) * (1 - age / 1.1);
         if (ring > 0.05) {
-          px += (dx / d) * ring * 16;
-          py += (dy / d) * ring * 16;
+          fx += (dx / d) * ring * 14;
+          fy += (dy / d) * ring * 14;
         }
       }
 
       ctx.globalAlpha = clamp01(alpha);
       ctx.fillStyle = color;
-      ctx.fillText(ch, px, py);
+      ctx.fillText(ch, fx, fy);
     };
 
     const drawFrame = (timeSec: number, p: number) => {
       const energy = getAudioEnergyRef.current?.() ?? 0;
-      const beat = heartbeatPulse(timeSec, 72) + energy * 0.5;
+      const beat = heartbeatPulse(timeSec, 72) + energy * 0.45;
 
-      // Trigger subtle procedural micro-foley on story beats
+      // Procedural micro-foley triggers
       if (mode === 'ascii_letter') {
-        if (p >= 0.24 && p < 0.28 && lastFoleyRef.current !== 'letter_open') {
+        if (p >= 0.3 && p < 0.34 && lastFoleyRef.current !== 'letter_open') {
           lastFoleyRef.current = 'letter_open';
           onFoley?.('paper_rustle');
           onFoley?.('seal_shatter');
-        } else if (p >= 0.58 && p < 0.62 && lastFoleyRef.current !== 'letter_bloom') {
+        } else if (p >= 0.56 && p < 0.6 && lastFoleyRef.current !== 'letter_bloom') {
           lastFoleyRef.current = 'letter_bloom';
           onFoley?.('bloom_shimmer');
         } else if (p < 0.1) {
           lastFoleyRef.current = '';
         }
       } else if (mode === 'ascii_heart') {
-        if (p >= 0.36 && p < 0.40 && lastFoleyRef.current !== 'heart_bloom') {
+        if (p >= 0.42 && p < 0.46 && lastFoleyRef.current !== 'heart_bloom') {
           lastFoleyRef.current = 'heart_bloom';
           onFoley?.('bloom_shimmer');
         } else if (p < 0.1) {
@@ -721,399 +749,449 @@ export default function AsciiBloomCanvas({
       ctx.fillStyle = bgHex;
       ctx.fillRect(0, 0, width, height);
 
-      // Radial ambient halo behind centerpiece
-      const halo = ctx.createRadialGradient(width / 2, height / 2, 10, width / 2, height / 2, Math.max(width, height) * 0.55);
-      halo.addColorStop(0, `${themeMeta.accentHex}${energy > 0.1 ? '22' : '14'}`);
+      // LAYER 1: Soft radial ambient halo
+      const haloColor =
+        mode === 'ascii_letter' && p < 0.55
+          ? '#eab308'
+          : themeMeta.accentHex;
+      const halo = ctx.createRadialGradient(
+        width / 2,
+        height / 2,
+        12,
+        width / 2,
+        height / 2,
+        Math.max(width, height) * 0.52
+      );
+      halo.addColorStop(0, `${haloColor}${energy > 0.1 ? '28' : '1a'}`);
+      halo.addColorStop(0.55, `${haloColor}08`);
       halo.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = halo;
       ctx.fillRect(0, 0, width, height);
 
       if (mode !== 'ascii_heart') {
         for (const s of stars) {
-          ctx.globalAlpha = 0.16 + 0.45 * (0.5 + 0.5 * Math.sin(timeSec * 1.4 + s.phase));
+          ctx.globalAlpha = 0.14 + 0.42 * (0.5 + 0.5 * Math.sin(timeSec * 1.4 + s.phase));
           ctx.fillStyle = '#fff';
           ctx.fillRect(s.x, s.y, s.size, s.size);
         }
         ctx.globalAlpha = 1;
       }
 
+      // LAYER 2: Crisp monospace glyphs
       ctx.font = `600 ${fontSize}px "JetBrains Mono", ui-monospace, monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
       // ================================================================
-      // MODE 1: ASCII HEART MORPH (Single-take with comet trails + dual-pass glow)
+      // MODE A: LETTER -> LAYERED BOTANICAL ROSE
       // ================================================================
-      if (mode === 'ascii_heart') {
-        if (p >= 0.18) {
-          const haloAlpha = smoothstep(0.18, 0.36, p) * 0.22;
-          for (let i = 0; i < (isMobile ? 48 : 88); i++) {
-            const c = Math.floor(hash2(i, 4.1) * cols);
-            const r = Math.floor((hash2(i, 8.7) * rows + timeSec * (1.2 + hash2(i, 2.2) * 2.2)) % rows);
-            if (heartMap[r * cols + c] <= 0.05) {
-              const rgb = paletteStops[1];
-              drawCharWithPhysics(RAMP_SOFT[1 + (i % 7)], r, c, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, haloAlpha * 0.7, timeSec);
+      if (mode === 'ascii_letter') {
+        const cx = width / 2;
+        const envW = Math.min(width * (isMobile ? 0.8 : 0.48), 440);
+        const envH = envW * 0.62;
+        const envTop = height * 0.54 - envH * 0.5 + Math.sin(timeSec * 1.4) * 4;
+        const envBot = envTop + envH;
+        const envLeft = cx - envW / 2;
+        const envRight = cx + envW / 2;
+
+        // 0–55%: Fine-dot champagne-gold envelope + hinged flap + crimson heart wax seal
+        if (p < 0.6) {
+          const openU = smoothstep(0.3, 0.52, p);
+          const fadeOut = p > 0.53 ? 1 - smoothstep(0.53, 0.6, p) : 1;
+          const flapAngle = openU * Math.PI * 0.92;
+          const flapTipY = envTop + envH * 0.54 * Math.cos(flapAngle);
+
+          // Fine dotted border & diagonal crease geometry
+          const dotStep = Math.max(11, envW / 32);
+          const drawDottedLine = (
+            x1: number,
+            y1: number,
+            x2: number,
+            y2: number,
+            col: string,
+            alpha: number,
+            ch = '·'
+          ) => {
+            const len = Math.hypot(x2 - x1, y2 - y1);
+            const steps = Math.max(4, Math.floor(len / dotStep));
+            for (let i = 0; i <= steps; i++) {
+              const t = i / steps;
+              drawGlyph(ch, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, col, alpha, timeSec);
+            }
+          };
+
+          // Subtle envelope interior shimmer fill
+          for (let y = envTop + 8; y < envBot - 6; y += dotStep * 1.35) {
+            for (let x = envLeft + 8; x < envRight - 6; x += dotStep * 1.35) {
+              const rnd = hash2(y, x);
+              const l = 0.14 + 0.12 * ((y - envTop) / envH);
+              if (rnd > 0.35) {
+                drawGlyph('·', x, y, '#eab308', fadeOut * l * 0.9, timeSec);
+              }
+            }
+          }
+
+          // Envelope outer crisp borders
+          drawDottedLine(envLeft, envTop, envRight, envTop, '#f5d08a', fadeOut * 0.92, '-');
+          drawDottedLine(envLeft, envBot, envRight, envBot, '#eab308', fadeOut * 0.88, '-');
+          drawDottedLine(envLeft, envTop, envLeft, envBot, '#f5d08a', fadeOut * 0.88, ':');
+          drawDottedLine(envRight, envTop, envRight, envBot, '#f5d08a', fadeOut * 0.88, ':');
+
+          // Interior diagonal V-pocket lines
+          drawDottedLine(envLeft, envBot, cx, envTop + envH * 0.48, '#d97706', fadeOut * 0.55, '·');
+          drawDottedLine(envRight, envBot, cx, envTop + envH * 0.48, '#d97706', fadeOut * 0.55, '·');
+
+          // Hinged top flap
+          drawDottedLine(envLeft, envTop, cx, flapTipY, '#fde68a', fadeOut * 0.95, '+');
+          drawDottedLine(envRight, envTop, cx, flapTipY, '#fde68a', fadeOut * 0.95, '+');
+
+          // Smooth glowing crimson wax heart seal (clean heart SDF, NO boxy blocks)
+          if (openU < 0.25) {
+            const sealAlpha = fadeOut * (1 - smoothstep(0.12, 0.25, openU));
+            const sealR = Math.min(24, envW * 0.068) * (1 + beat * 0.08);
+            const sealCy = flapTipY;
+            for (let dy = -sealR; dy <= sealR; dy += 5.5) {
+              for (let dx = -sealR * 1.15; dx <= sealR * 1.15; dx += 5.5) {
+                const hx = dx / sealR;
+                const hy = -dy / sealR;
+                const eq = heartEq(hx, hy);
+                if (eq <= 0) {
+                  const spec = Math.exp(-((hx + 0.3) * (hx + 0.3) + (hy - 0.35) * (hy - 0.35)) * 4.5);
+                  const col = spec > 0.38 ? '#fecdd3' : eq > -0.25 ? '#fb7185' : '#e11d48';
+                  drawGlyph(spec > 0.4 ? '*' : '·', cx + dx, sealCy + dy, col, sealAlpha * 0.95, timeSec);
+                }
+              }
+            }
+          }
+
+          // Wax seal ember shatter burst
+          if (openU >= 0.12 && openU < 0.85) {
+            const burstU = clamp01((openU - 0.12) / 0.73);
+            const sy = envTop + envH * 0.45;
+            for (const em of embers) {
+              const dist = em.speed * burstU;
+              const ex = cx + Math.cos(em.angle) * dist;
+              const ey = sy + Math.sin(em.angle) * dist * 0.75 + burstU * burstU * 52;
+              drawGlyph(
+                em.phase > 0.6 ? '*' : '·',
+                ex,
+                ey,
+                em.phase > 0.45 ? '#fb7185' : '#fde68a',
+                (1 - burstU) * fadeOut * 0.9,
+                timeSec
+              );
             }
           }
         }
 
-        if (p < 0.2) {
-          const u = clamp01(p / 0.18);
-          const fadeOut = p > 0.16 ? 1 - smoothstep(0.16, 0.2, p) : 1;
-          const sweepX = ((timeSec * 0.55) % 1.6) - 0.2;
-          for (let r = 0; r < rows; r++) {
-            const baseRgb = samplePalette(paletteStops, r / Math.max(1, rows - 1));
-            for (let c = 0; c < cols; c++) {
-              const lum = introMask[r * cols + c];
-              if (lum < 0.2) continue;
-              const colRatio = c / Math.max(1, cols - 1);
-              const rnd = hash2(r, c);
-              const decode = smoothstep(0, 1, u * 2.6 - colRatio * 0.7 - rnd * 0.35);
-              if (decode < 0.05) continue;
-              const sweep = Math.exp(-Math.pow((colRatio - sweepX) / 0.08, 2));
-              const glow = clamp01(lum * (decode * (0.86 + 0.14 * Math.sin(timeSec * 9 + rnd * 40)) + 0.48 * sweep * decode));
-              const ch = RAMP_RICH[Math.min(RAMP_RICH.length - 1, Math.floor(glow * (RAMP_RICH.length - 1)))];
-              const litRgb = mixRgb(baseRgb, [255, 240, 246], sweep * 0.65);
-              drawCharWithPhysics(ch, r, c, `rgb(${litRgb[0]},${litRgb[1]},${litRgb[2]})`, glow * fadeOut, timeSec);
+        // 55–100%: UNMISTAKABLE 6-WHORL BOTANICAL ROSE + S-CURVED STEM + VEINED LEAVES
+        if (p >= 0.52) {
+          const bloomU = smoothstep(0.52, 0.74, p);
+          const headCx = width / 2;
+          const headCy = height * (isMobile ? 0.39 : 0.41);
+          const maxR = Math.min(width * (isMobile ? 0.32 : 0.19), height * 0.24) * (0.58 + 0.42 * bloomU);
+
+          // Graceful S-curved green stem (multi-strand organic curve — NEVER a straight | pipe)
+          const stemLen = height * (isMobile ? 0.29 : 0.34) * smoothstep(0.54, 0.72, p);
+          const stemSteps = Math.max(24, Math.floor(stemLen / 6));
+          for (let i = 0; i <= stemSteps; i++) {
+            const t = i / Math.max(1, stemSteps);
+            const sy = headCy + maxR * 0.72 + t * stemLen;
+            const sway = Math.sin(t * Math.PI * 1.15) * (maxR * 0.28) + Math.sin(timeSec * 0.9 + t * 2) * 3;
+            const sx = headCx + sway;
+            drawGlyph('#', sx, sy, `rgb(${stemRgb[0]},${stemRgb[1]},${stemRgb[2]})`, bloomU * 0.9, timeSec);
+            drawGlyph('·', sx - 4, sy, `rgb(${Math.round(stemRgb[0] * 0.6)},${Math.round(stemRgb[1] * 0.7)},${Math.round(stemRgb[2] * 0.6)})`, bloomU * 0.65, timeSec);
+            drawGlyph('·', sx + 4, sy, `rgb(${Math.round(stemRgb[0] * 0.8)},${stemRgb[1]},${Math.round(stemRgb[2] * 0.8)})`, bloomU * 0.55, timeSec);
+          }
+
+          // Two pointed, curved, veined emerald leaves attached along the S-curve stem
+          const drawLeaf = (attachT: number, side: number) => {
+            const ly0 = headCy + maxR * 0.72 + attachT * stemLen;
+            const lx0 = headCx + Math.sin(attachT * Math.PI * 1.15) * (maxR * 0.28);
+            const leafLen = maxR * 0.78 * smoothstep(0.6, 0.78, p);
+            if (leafLen < 8) return;
+            for (let u = 0; u <= 1; u += 0.045) {
+              const halfW = Math.sin(Math.pow(u, 0.78) * Math.PI) * (leafLen * 0.34);
+              const curveX = lx0 + side * u * leafLen;
+              const curveY = ly0 - Math.sin(u * Math.PI * 0.7) * leafLen * 0.28 + u * leafLen * 0.14;
+              // Midrib vein
+              drawGlyph('-', curveX, curveY, '#86efac', bloomU * 0.85, timeSec);
+              // Leaf blade + bright rim edge
+              const stepsV = Math.max(1, Math.floor(halfW / 6));
+              for (let vi = 1; vi <= stepsV; vi++) {
+                const vf = vi / stepsV;
+                const isRim = vf > 0.82;
+                const col = isRim ? '#86efac' : '#22c55e';
+                drawGlyph(isRim ? '*' : '·', curveX, curveY - vf * halfW, col, bloomU * (isRim ? 0.85 : 0.45), timeSec);
+                drawGlyph(isRim ? '*' : '·', curveX, curveY + vf * halfW, col, bloomU * (isRim ? 0.85 : 0.45), timeSec);
+              }
             }
+          };
+          drawLeaf(0.32, -1);
+          drawLeaf(0.58, 1);
+
+          // 6 concentric overlapping polar petal whorls: edge(θ) = r[k] * (1 + 0.14 * cos(m[k] * θ + phase[k]))
+          const whorls = 6;
+          const lobesArr = [5, 5, 6, 6, 7, 8];
+          const phaseArr = [0.2, 0.85, 1.5, 2.2, 2.8, 3.4];
+
+          // Draw outer-to-inner with dark crimson crease shadows between whorls & bright coral-pink rim highlights!
+          for (let k = whorls - 1; k >= 0; k--) {
+            const layerR = maxR * (0.28 + (k / (whorls - 1)) * 0.78);
+            const m = lobesArr[k];
+            const ph = phaseArr[k] + Math.sin(timeSec * 0.45 + k * 0.3) * 0.05;
+            const breathe = 1 + beat * 0.025;
+
+            const thetaSteps = Math.max(72, Math.floor(layerR * 1.15));
+            for (let ti = 0; ti < thetaSteps; ti++) {
+              const theta = (ti / thetaSteps) * Math.PI * 2;
+              const edgeR = layerR * (1 + 0.14 * Math.cos(m * theta + ph)) * breathe;
+              // Spiral inner bud fold twist
+              const twist = (1 - k / whorls) * 0.45;
+              const pxOuter = headCx + Math.cos(theta + twist) * edgeR;
+              const pyOuter = headCy + Math.sin(theta + twist) * edgeR * 0.88;
+
+              // Fill gradient from deep crimson crease shadow -> velvety crimson -> glowing coral rim highlight
+              const radialSamples = k === 0 ? 5 : 4;
+              for (let ri = 0; ri < radialSamples; ri++) {
+                const rf = 0.62 + (ri / (radialSamples - 1)) * 0.38;
+                const px = headCx + Math.cos(theta + twist) * edgeR * rf;
+                const py = headCy + Math.sin(theta + twist) * edgeR * rf * 0.88;
+                const isRim = ri === radialSamples - 1;
+                const isCrease = ri === 0;
+                const rgb = isRim
+                  ? mixRgb(roseStops[2], [255, 241, 242], 0.35 + beat * 0.2)
+                  : isCrease
+                    ? roseStops[0]
+                    : samplePalette(roseStops, rf * 0.85);
+                const ch = isRim ? '*' : isCrease ? ':' : '+';
+                const alpha = bloomU * (isRim ? 0.96 : isCrease ? 0.72 : 0.78);
+                drawGlyph(ch, px, py, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, alpha, timeSec);
+              }
+
+              // Extra luminous coral tip point on outer petal lip
+              drawGlyph(
+                '#',
+                pxOuter,
+                pyOuter,
+                `rgb(${roseStops[2][0]},${roseStops[2][1]},${roseStops[2][2]})`,
+                bloomU * (0.9 + beat * 0.1),
+                timeSec
+              );
+            }
+          }
+
+          // Tight spiral inner bud heart dot
+          drawGlyph('#', headCx, headCy, '#fff1f2', bloomU * (0.95 + beat * 0.05), timeSec);
+
+          // Subtle drifting red embers around the rose
+          for (let i = 0; i < (isMobile ? 16 : 26); i++) {
+            const ex = headCx + (hash2(i, 4.4) - 0.5) * maxR * 3.4 + Math.sin(timeSec * 0.9 + i) * 14;
+            const ey =
+              headCy + maxR * 1.4 - ((timeSec * (26 + hash2(i, 7.1) * 28) + i * 48) % (height * 0.65));
+            drawGlyph(
+              i % 3 === 0 ? '*' : '·',
+              ex,
+              ey,
+              i % 2 === 0 ? '#fda4af' : '#f43f5e',
+              bloomU * 0.62 * (0.4 + 0.6 * Math.sin(timeSec * 2 + i)),
+              timeSec
+            );
+          }
+        }
+      }
+
+      // ================================================================
+      // MODE B: HEART MORPH (Dynamic Hero Phrase + Comet Trails + Organic 32-Lang Fill)
+      // ================================================================
+      else if (mode === 'ascii_heart') {
+        const cx = width / 2;
+        const cy = height * 0.48;
+        const heartScaleX = Math.min(width * (isMobile ? 0.42 : 0.28), 340);
+        const heartScaleY = Math.min(height * 0.31, heartScaleX * 0.92);
+
+        // Act 1 (0–22%): Dynamic selected hero phrase decoding with light sweep
+        if (p < 0.26) {
+          const u = clamp01(p / 0.22);
+          const fadeOut = p > 0.21 ? 1 - smoothstep(0.21, 0.26, p) : 1;
+          const sweepX = ((timeSec * 0.6) % 1.6) - 0.2;
+          for (let i = 0; i < phrasePts.length; i++) {
+            const pt = phrasePts[i];
+            const colRatio = pt.c / Math.max(1, cols - 1);
+            const rnd = hash2(pt.r, pt.c);
+            const decode = smoothstep(0, 1, u * 2.5 - colRatio * 0.6 - rnd * 0.3);
+            if (decode < 0.05) continue;
+            const sweep = Math.exp(-Math.pow((colRatio - sweepX) / 0.09, 2));
+            const rgb = mixRgb(samplePalette(heartStops, pt.r / rows), [255, 241, 242], sweep * 0.7);
+            const px = originX + (pt.c + 0.5) * cellW;
+            const py = originY + (pt.r + 0.5) * cellH;
+            drawGlyph(
+              sweep > 0.45 ? '#' : decode > 0.8 ? '*' : ':',
+              px,
+              py,
+              `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`,
+              decode * fadeOut,
+              timeSec
+            );
           }
         }
 
-        if (p >= 0.16 && p < 0.4) {
-          const u = clamp01((p - 0.16) / 0.2);
-          const settleFade = p > 0.35 ? 1 - smoothstep(0.35, 0.4, p) : 1;
+        // Act 2 (22–45%): 4-step fading comet trails flying into volumetric crimson heart
+        if (p >= 0.2 && p < 0.48) {
+          const u = clamp01((p - 0.2) / 0.25);
+          const fadeOut = p > 0.43 ? 1 - smoothstep(0.43, 0.48, p) : 1;
           for (let i = 0; i < particlePairs.length; i++) {
             const pt = particlePairs[i];
             for (const lag of [0.14, 0.09, 0.045, 0]) {
-              const e = smoothstep(0, 1, (u - lag - pt.delay * 0.6) / 0.58);
-              if (e <= 0.01 && pt.extra) continue;
+              const e = smoothstep(0, 1, (u - lag - pt.delay * 0.6) / 0.62);
               const dr = pt.r1 - pt.r0;
               const dc = pt.c1 - pt.c0;
               const norm = Math.hypot(dc, dr * 2) + 0.001;
               const side = pt.swirl * Math.sin(Math.PI * e);
               const rr = pt.r0 + dr * e + (dc / norm) * side * 0.35;
               const cc = pt.c0 + dc * e - (dr / norm) * side * 0.7;
-              const fade = (1 - lag * 4.8) * settleFade * (pt.extra ? smoothstep(0, 0.4, e) : 1);
-              const rgb = samplePalette(paletteStops, e * 0.75 + hash2(i, 3.3) * 0.25);
-              drawCharWithPhysics(lag === 0 ? (e > 0.75 ? '@' : '*') : lag < 0.08 ? '+' : '.', rr, cc, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, fade * 0.9, timeSec);
+              const rgb = samplePalette(heartStops, e * 0.75 + hash2(i, 3.3) * 0.25);
+              const px = originX + (cc + 0.5) * cellW;
+              const py = originY + (rr + 0.5) * cellH;
+              drawGlyph(
+                lag === 0 ? '*' : lag < 0.08 ? '+' : '·',
+                px,
+                py,
+                `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`,
+                (1 - lag * 5.2) * fadeOut * 0.92,
+                timeSec
+              );
             }
           }
         }
 
-        if (p >= 0.34) {
-          const heartIn = smoothstep(0.34, 0.42, p);
-          const loveU = smoothstep(0.38, 0.78, p);
-          const finaleU = smoothstep(0.78, 1.0, p);
-          const scaleBeat = 1 + beat * 0.045 * (0.65 + finaleU * 0.6);
+        // Act 3 (45–100%): Volumetric 3D-shaded crimson heart + organic interior 32-lang tapestry
+        if (p >= 0.4) {
+          const heartIn = smoothstep(0.4, 0.5, p);
+          const textIn = smoothstep(0.46, 0.82, p);
+          const scaleBeat = 1 + beat * 0.04;
           const centerR = rows * 0.49;
           const centerC = cols * 0.5;
-          const waveDist = (timeSec * 0.55) % 1.4;
+          const waveDist = (timeSec * 0.48) % 1.45;
 
           for (let i = 0; i < heartCells.length; i++) {
             const cell = heartCells[i];
             const rr = centerR + (cell.r - centerR) * scaleBeat;
             const cc = centerC + (cell.c - centerC) * scaleBeat;
-            const coreVal = coreMask[cell.r * cols + cell.c];
-            const wave = finaleU * Math.exp(-Math.pow((cell.normDist - waveDist) / 0.14, 2));
-            const lum = clamp01(cell.lum * (0.72 + beat * 0.18 + wave * 0.55));
-            const ch = RAMP_SOFT[Math.min(RAMP_SOFT.length - 1, Math.floor(lum * (RAMP_SOFT.length - 1)))];
-
-            if (coreVal > 0.3) {
-              drawCharWithPhysics('@', rr, cc, '#fff1f2', heartIn * (0.94 + beat * 0.06), timeSec);
-            } else {
-              const rgb = samplePalette(paletteStops, clamp01((cell.r / rows) * 0.85 + 0.1));
-              const finalRgb = mixRgb(rgb, [255, 240, 248], wave * 0.6 + cell.lum * 0.18);
-              drawCharWithPhysics(ch, rr, cc, `rgb(${finalRgb[0]},${finalRgb[1]},${finalRgb[2]})`, heartIn * (0.48 + lum * 0.45), timeSec);
-            }
+            const wave = Math.exp(-Math.pow((cell.normDist - waveDist) / 0.15, 2)) * 0.25 * textIn;
+            const lum = clamp01(cell.lum * (0.76 + beat * 0.14) + wave);
+            const ch = RAMP_FINE[Math.min(RAMP_FINE.length - 1, Math.floor(lum * (RAMP_FINE.length - 1)))];
+            const rgb = mixRgb(samplePalette(heartStops, lum), [255, 241, 242], wave * 0.6);
+            drawGlyph(
+              ch,
+              originX + (cc + 0.5) * cellW,
+              originY + (rr + 0.5) * cellH,
+              `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`,
+              heartIn * (0.3 + lum * 0.5),
+              timeSec
+            );
           }
 
-          if (loveU > 0.02) {
+          // Organically scattered 32 multilingual phrases across the FULL heart interior
+          if (textIn > 0.02) {
             ctx.save();
-            ctx.globalCompositeOperation = 'lighter';
-            ctx.font = `700 ${Math.max(9, fontSize * 0.94)}px "Inter", system-ui, sans-serif`;
-            ctx.shadowColor = themeMeta.accentHex;
-            ctx.shadowBlur = 12;
-            for (const line of tapestryRows) {
-              const appear = smoothstep(line.delay, line.delay + 0.16, loveU);
-              if (appear <= 0.02) continue;
-              const rr = centerR + (line.r - centerR) * scaleBeat;
-              ctx.globalAlpha = appear * 0.92;
-              ctx.fillStyle = '#fff5f7';
-              ctx.fillText(
-                line.text,
-                originX + (line.cStart + line.text.length / 2) * cellW,
-                originY + (rr + 0.5) * cellH,
-                line.text.length * cellW * 1.05
-              );
-            }
-            ctx.restore();
-            ctx.font = `600 ${fontSize}px "JetBrains Mono", ui-monospace, monospace`;
-          }
-
-          if (finaleU > 0.05) {
-            for (let i = 0; i < (isMobile ? 12 : 20); i++) {
-              const hx = originX + (0.1 + hash2(i, 12.4) * 0.8) * cols * cellW + Math.sin(timeSec * 1.5 + i) * 14;
-              const hy = height - ((timeSec * (45 + hash2(i, 3.8) * 35) + i * 95) % (height * 1.1));
-              ctx.globalAlpha = finaleU * 0.65 * (0.5 + 0.5 * Math.sin(timeSec * 2 + i));
-              ctx.fillStyle = themeMeta.accentHex;
-              ctx.font = `${12 + (i % 3) * 4}px sans-serif`;
-              ctx.fillText('♥', hx, hy);
-            }
-            ctx.font = `600 ${fontSize}px "JetBrains Mono", ui-monospace, monospace`;
-          }
-        }
-      }
-
-      // ================================================================
-      // MODE 2: SEALED ENVELOPE -> WAX SHATTER -> SCALLOPED ASCII ROSE
-      // ================================================================
-      else if (mode === 'ascii_letter') {
-        const cx = cols / 2;
-        const envHalfW = Math.min(cols * 0.36, 30);
-        const envHalfH = Math.min(rows * 0.28, 12);
-        const envCy = rows * 0.56;
-
-        if (p < 0.64) {
-          const openU = smoothstep(0.24, 0.5, p);
-          const dissolve = p > 0.56 ? 1 - smoothstep(0.56, 0.64, p) : 1;
-          const cy = envCy + Math.sin(timeSec * 1.5) * 0.4;
-          const top = cy - envHalfH;
-          const bot = cy + envHalfH;
-          const left = cx - envHalfW;
-          const right = cx + envHalfW;
-          const flapAngle = openU * Math.PI * 0.92;
-          const flapTipY = top + envHalfH * 0.95 * Math.cos(flapAngle);
-
-          for (let r = Math.max(0, Math.floor(top - envHalfH * 1.05)); r < Math.min(rows, Math.ceil(bot + 1)); r++) {
-            for (let c = Math.max(0, Math.floor(left)); c <= Math.min(cols - 1, Math.ceil(right)); c++) {
-              const inBody = r >= top && r <= bot;
-              const flapSpan =
-                flapAngle < Math.PI / 2
-                  ? r >= top && r <= flapTipY && Math.abs(c - cx) <= envHalfW * (1 - (r - top) / Math.max(0.5, flapTipY - top))
-                  : r <= top && r >= flapTipY && Math.abs(c - cx) <= envHalfW * (1 - (top - r) / Math.max(0.5, top - flapTipY));
-              if (!inBody && !flapSpan) continue;
-
-              let lum = 0.22 + 0.14 * ((r - top) / Math.max(1, bot - top));
-              const isEdge =
-                inBody && (Math.abs(r - top) < 0.7 || Math.abs(r - bot) < 0.7 || Math.abs(c - left) < 0.8 || Math.abs(c - right) < 0.8);
-              if (isEdge) lum = 0.92;
-              const creaseY = top + Math.abs(c - cx) * (envHalfH / envHalfW) * 0.9;
-              if (inBody && Math.abs(r - creaseY) < 0.75) lum = Math.max(lum, 0.78);
-              if (flapSpan) lum = Math.max(lum, 0.56 + 0.2 * (1 - Math.abs(c - cx) / envHalfW));
-
-              let isSeal = false;
-              if (openU < 0.35) {
-                const sx = (c - cx) / 4.2;
-                const sy = (flapTipY - r) / 2.2;
-                if (Math.pow(sx * sx + sy * sy - 1, 3) - sx * sx * sy * sy * sy <= 0) {
-                  isSeal = true;
-                  lum = 0.96 - 0.15 * Math.hypot(sx, sy);
-                }
-              }
-
-              const ch = RAMP_SOFT[Math.min(RAMP_SOFT.length - 1, Math.floor(lum * (RAMP_SOFT.length - 1)))];
-              if (isSeal) {
-                drawCharWithPhysics(ch, r, c, '#f43f5e', dissolve * (1 - smoothstep(0.2, 0.35, openU)), timeSec);
-              } else {
-                const rgb = samplePalette(paletteStops, 1 - lum * 0.65);
-                drawCharWithPhysics(ch, r, c, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, dissolve * (0.45 + lum * 0.5), timeSec);
-              }
-            }
-          }
-
-          // Wax seal ember shatter burst
-          if (openU >= 0.18 && openU < 0.85) {
-            const burstU = clamp01((openU - 0.18) / 0.67);
-            const sx = originX + cx * cellW;
-            const sy = originY + (top + envHalfH * 0.4) * cellH;
-            ctx.save();
-            ctx.globalCompositeOperation = 'lighter';
-            for (const em of sealEmbers) {
-              const dist = em.speed * burstU;
-              const ex = sx + Math.cos(em.angle) * dist;
-              const ey = sy + Math.sin(em.angle) * dist * 0.72 + burstU * burstU * 55;
-              ctx.globalAlpha = (1 - burstU) * 0.85;
-              ctx.fillStyle = em.phase > 0.5 ? '#fb7185' : '#fde68a';
-              ctx.font = `${em.size}px monospace`;
-              ctx.fillText(em.phase > 0.6 ? '✦' : '*', ex, ey);
-            }
-            ctx.restore();
-            ctx.font = `600 ${fontSize}px "JetBrains Mono", ui-monospace, monospace`;
-          }
-
-          if (openU > 0.18) {
-            const noteAlpha = smoothstep(0.18, 0.52, openU) * dissolve;
-            const risePx = smoothstep(0.18, 0.8, openU) * (cellH * 4.2);
-            const noteText = customNote?.trim() || coreWords.letterFallback;
-            const centerPxX = originX + cx * cellW;
-            const centerPxY = originY + (cy + 1.2) * cellH - risePx;
-
-            ctx.save();
-            ctx.globalAlpha = noteAlpha;
             ctx.textAlign = 'center';
-            ctx.fillStyle = '#fffbeb';
-            ctx.shadowColor = 'rgba(253, 230, 138, 0.45)';
-            ctx.shadowBlur = 16;
-
-            if (recipientName) {
-              ctx.font = `italic 500 ${isMobile ? 16 : 22}px "Playfair Display", Georgia, serif`;
-              ctx.fillText(`My dear ${recipientName},`, centerPxX, centerPxY - (isMobile ? 48 : 64));
-            }
-            ctx.font = `italic 400 ${isMobile ? 17 : 25}px "Playfair Display", Georgia, serif`;
-            const maxW = Math.min(width * 0.78, envHalfW * 2 * cellW * 0.88);
-            const lines = wrapLines(ctx, noteText, maxW);
-            const lh = isMobile ? 26 : 36;
-            lines.slice(0, 4).forEach((ln, idx) => {
-              ctx.fillText(ln, centerPxX, centerPxY + (idx - (lines.length - 1) / 2) * lh);
-            });
-            if (senderName) {
-              ctx.shadowBlur = 0;
-              ctx.font = `500 ${isMobile ? 10 : 12}px "JetBrains Mono", monospace`;
-              ctx.fillStyle = 'rgba(254, 243, 199, 0.75)';
-              ctx.fillText(`— ${senderName}`, centerPxX, centerPxY + Math.min(lines.length, 4) * lh * 0.55 + 26);
+            for (const sp of scatteredPhrases) {
+              const appear = smoothstep(sp.delay, sp.delay + 0.22, textIn);
+              if (appear <= 0.02) continue;
+              const px = cx + sp.xNorm * heartScaleX * scaleBeat;
+              const py = cy - sp.yNorm * heartScaleY * scaleBeat;
+              const fSz = Math.max(9, (isMobile ? 9.5 : 11.5) * (0.78 + sp.depth * 0.35));
+              ctx.save();
+              ctx.translate(px, py);
+              ctx.rotate(sp.tilt);
+              ctx.font = `${sp.depth > 0.72 ? 600 : 400} ${fSz}px "Inter", system-ui, sans-serif`;
+              ctx.globalAlpha = appear * (0.4 + sp.depth * 0.55);
+              ctx.fillStyle = sp.depth > 0.75 ? '#fff1f2' : '#fda4af';
+              ctx.fillText(sp.text, 0, 0);
+              ctx.restore();
             }
             ctx.restore();
-          }
-        }
-
-        if (p >= 0.56) {
-          const bloomU = smoothstep(0.56, 0.86, p);
-          const headR = rows * 0.36;
-          const maxRad = Math.min(rows * 0.29, cols * 0.25) * (0.45 + 0.55 * bloomU);
-
-          const stemLen = rows * 0.44 * smoothstep(0.58, 0.82, p);
-          for (
-            let r = Math.floor(headR + maxRad * 0.55);
-            r < Math.min(rows - 1, Math.floor(headR + maxRad * 0.55 + stemLen));
-            r++
-          ) {
-            const st = (r - (headR + maxRad * 0.55)) / Math.max(1, rows * 0.44);
-            const stemC = cx + Math.sin(st * Math.PI * 1.1) * 1.6;
-            drawCharWithPhysics('|', r, Math.round(stemC), `rgb(${stemRgb[0]},${stemRgb[1]},${stemRgb[2]})`, bloomU * 0.88, timeSec);
-            drawCharWithPhysics(':', r, Math.round(stemC) - 1, `rgb(${stemRgb[0]},${stemRgb[1]},${stemRgb[2]})`, bloomU * 0.55, timeSec);
-            if (st > 0.12 && st < 0.46) {
-              const side = st < 0.29 ? -1 : 1;
-              const lt = st < 0.29 ? (st - 0.12) / 0.17 : (st - 0.29) / 0.17;
-              const lw = Math.round(Math.sin(lt * Math.PI) * 5.8);
-              for (let k = 1; k <= lw; k++) {
-                drawCharWithPhysics(
-                  k === lw ? '*' : '%',
-                  r,
-                  Math.round(stemC) + side * (k + 1),
-                  `rgb(${stemRgb[0]},${stemRgb[1]},${stemRgb[2]})`,
-                  bloomU * (0.55 + (k / Math.max(1, lw)) * 0.4),
-                  timeSec
-                );
-              }
-            }
-          }
-
-          for (let r = 0; r < rows; r++) {
-            for (let c = 0; c < cols; c++) {
-              const dx = (c - cx) * 0.92;
-              const dy = (r - headR) * cellAspect;
-              const rho = Math.hypot(dx, dy);
-              if (rho > maxRad * 1.25) continue;
-              const theta = Math.atan2(dy, dx);
-
-              let hitLayer = -1;
-              let lum = 0;
-              for (let k = 6; k >= 0; k--) {
-                const layerR = maxRad * (0.24 + k * 0.13);
-                const lobes = 5 + (k % 2);
-                const edge = layerR * (1 + 0.14 * Math.cos(lobes * theta + k * 0.95 + Math.sin(timeSec * 0.6) * 0.08));
-                if (rho <= edge) {
-                  hitLayer = k;
-                  const rim = rho / Math.max(0.01, edge);
-                  lum = clamp01(0.22 + Math.pow(rim, 2.35) * 0.74 + Math.sin(theta * 3 + k) * 0.06);
-                }
-              }
-
-              if (hitLayer >= 0) {
-                if (rho < maxRad * 0.13) {
-                  drawCharWithPhysics('@', r, c, '#fda4af', bloomU * (0.9 + beat * 0.1), timeSec);
-                } else {
-                  const ch = RAMP_SOFT[Math.min(RAMP_SOFT.length - 1, Math.floor(lum * (RAMP_SOFT.length - 1)))];
-                  const rgb = samplePalette(roseStops, clamp01(lum * 0.95 + energy * 0.2));
-                  drawCharWithPhysics(ch, r, c, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, bloomU * (0.55 + lum * 0.45), timeSec);
-                }
-              }
-            }
+            ctx.font = `600 ${fontSize}px "JetBrains Mono", ui-monospace, monospace`;
           }
         }
       }
 
       // ================================================================
-      // MODE 3: HIGH-DENSITY TIGHT-PACKED ASCII PORTRAIT (p5-p98 + Sobel)
+      // MODE C: HIGH-DENSITY TIGHT-PACKED ASCII PORTRAIT (180–220 cols + Sobel)
       // ================================================================
       else if (mode === 'ascii_portrait') {
         const grid = portraitCacheRef.current;
         if (grid && grid.cols === cols && grid.rows === rows) {
-          const reveal = smoothstep(0.0, 0.34, p);
-          const scanRow = ((timeSec * 12) % (rows + 18)) - 9;
-          const parX = (pointer.nx * 0.6 + gyro.x) * 14;
-          const parY = (pointer.ny * 0.4 + gyro.y) * 10;
+          const reveal = smoothstep(0.0, 0.32, p);
+          const scanRow = ((timeSec * 13) % (rows + 18)) - 9;
+          const parX = (pointer.nx * 0.5 + gyro.x) * 10;
+          const parY = (pointer.ny * 0.35 + gyro.y) * 8;
 
           for (let r = 0; r < rows; r++) {
-            const scanGlow = Math.exp(-Math.pow((r - scanRow) / 4.2, 2)) * 0.16;
+            const scanGlow = Math.exp(-Math.pow((r - scanRow) / 4.2, 2)) * 0.14;
             for (let c = 0; c < cols; c++) {
               const idx = r * cols + c;
               const targetLum = grid.lum[idx];
               const edgeBoost = grid.edge[idx];
               const rnd = hash2(r, c);
-              const lock = smoothstep(0, 1, reveal * 1.9 - rnd * 0.72);
+              const lock = smoothstep(0, 1, reveal * 1.9 - rnd * 0.7);
+              if (lock < 0.05) continue;
 
-              if (lock < 0.05) {
-                const rain = ((r - timeSec * 14 + Math.floor(rnd * rows)) % rows + rows) % rows;
-                if (rain < 4) {
-                  drawCharWithPhysics(RAMP_SOFT[1 + Math.floor(rnd * 5)], r, c, themeMeta.accentHex, 0.22 * (1 - reveal), timeSec);
-                }
-                continue;
-              }
-
-              const lum = clamp01(targetLum * (0.95 + scanGlow + energy * 0.12) + edgeBoost * 0.08);
+              const lum = clamp01(targetLum * (0.95 + scanGlow + energy * 0.1) + edgeBoost * 0.09);
               if (lum < 0.04) continue;
 
-              // Rich 70-character detail ramp for connected eyes, irises & lip contours
-              const ch = RAMP_RICH[Math.min(RAMP_RICH.length - 1, Math.floor(lum * (RAMP_RICH.length - 1)))];
-
+              const ch = RAMP_PORTRAIT[Math.min(RAMP_PORTRAIT.length - 1, Math.floor(lum * (RAMP_PORTRAIT.length - 1)))];
               let color: string;
               if (photoUrl) {
-                // Blend natural photo color tint softly with luminance phosphor
                 const sr = grid.rgb[idx * 3];
                 const sg = grid.rgb[idx * 3 + 1];
                 const sb = grid.rgb[idx * 3 + 2];
-                const mono = Math.round(130 + lum * 125);
-                const tr = theme === 'default' ? Math.round(mono * 0.58 + sr * 0.42) : Math.round(samplePalette(paletteStops, lum)[0] * 0.7 + sr * 0.3);
-                const tg = theme === 'default' ? Math.round(mono * 0.58 + sg * 0.42) : Math.round(samplePalette(paletteStops, lum)[1] * 0.7 + sg * 0.3);
-                const tb = theme === 'default' ? Math.round(mono * 0.58 + sb * 0.42) : Math.round(samplePalette(paletteStops, lum)[2] * 0.7 + sb * 0.3);
-                color = `rgb(${tr},${tg},${tb})`;
+                const mono = Math.round(135 + lum * 120);
+                color = `rgb(${Math.round(mono * 0.62 + sr * 0.38)},${Math.round(mono * 0.62 + sg * 0.38)},${Math.round(mono * 0.62 + sb * 0.38)})`;
               } else {
-                const rgb = theme === 'default' ? [Math.round(145 + lum * 110), Math.round(145 + lum * 110), Math.round(150 + lum * 105)] : samplePalette(paletteStops, lum);
-                color = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+                const v = Math.round(150 + lum * 105);
+                color = `rgb(${v},${v},${Math.min(255, v + 4)})`;
               }
 
-              // Subtle depth-extruded parallax based on pixel luminance
-              const depth = (lum - 0.35) * 0.65;
-              drawCharWithPhysics(ch, r, c, color, lock * (0.45 + lum * 0.55), timeSec, parX * depth, parY * depth);
+              const depth = (lum - 0.35) * 0.55;
+              drawGlyph(
+                ch,
+                originX + (c + 0.5) * cellW + parX * depth,
+                originY + (r + 0.5) * cellH + parY * depth,
+                color,
+                lock * (0.48 + lum * 0.52),
+                timeSec
+              );
             }
-          }
-
-          if (!photoUrl && p > 0.32) {
-            ctx.save();
-            ctx.globalAlpha = 0.62;
-            ctx.font = `500 11px "JetBrains Mono", monospace`;
-            ctx.fillStyle = '#e2e8f0';
-            ctx.fillText('Upload a photo for high-density ASCII eyes & portrait', width / 2, originY + rows * cellH + 18);
-            ctx.restore();
           }
         }
       }
 
-      // Filmic subtle radial vignette
-      const vig = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.32, width / 2, height / 2, Math.max(width, height) * 0.75);
+      // LAYER 3: Real additive bloom pass via half-resolution blurred offscreen canvas
+      if (bctx && !isPortraitMode && bloomCanvas.width > 0 && bloomCanvas.height > 0) {
+        bctx.clearRect(0, 0, bloomCanvas.width, bloomCanvas.height);
+        bctx.filter = 'blur(7px)';
+        bctx.drawImage(canvas, 0, 0, bloomCanvas.width, bloomCanvas.height);
+        bctx.filter = 'none';
+
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = mode === 'ascii_letter' ? 0.34 : 0.32;
+        ctx.drawImage(bloomCanvas, 0, 0, width, height);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+
+      // Soft filmic vignette
+      const vig = ctx.createRadialGradient(
+        width / 2,
+        height / 2,
+        Math.min(width, height) * 0.34,
+        width / 2,
+        height / 2,
+        Math.max(width, height) * 0.78
+      );
       vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, 'rgba(0,0,0,0.48)');
+      vig.addColorStop(1, 'rgba(0,0,0,0.44)');
       ctx.globalAlpha = 1;
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, width, height);
@@ -1140,7 +1218,7 @@ export default function AsciiBloomCanvas({
         octx.textAlign = 'center';
         if (recipientName) {
           octx.font = '500 26px "JetBrains Mono", monospace';
-          octx.fillStyle = 'rgba(255,255,255,0.58)';
+          octx.fillStyle = 'rgba(255,255,255,0.6)';
           octx.fillText(`FOR ${recipientName.toUpperCase()}`, 540, 1590);
         }
         const quote = customNote?.trim() || coreWords.letterFallback;
@@ -1164,7 +1242,7 @@ export default function AsciiBloomCanvas({
     let lastUiSync = 0;
     let fpsFrames = 0;
     let fpsLast = last;
-    const cycleSec = mode === 'ascii_heart' ? 24 : mode === 'ascii_letter' ? 20 : 14;
+    const cycleSec = mode === 'ascii_letter' ? 22 : mode === 'ascii_heart' ? 24 : 14;
 
     const loop = (now: number) => {
       rafId = requestAnimationFrame(loop);
@@ -1174,7 +1252,6 @@ export default function AsciiBloomCanvas({
       if (isPlayingRef.current) {
         const next = Math.min(1, progressRef.current + dt / cycleSec);
         progressRef.current = next;
-        // Throttle React state sync to ~15Hz so controls stay razor-responsive
         if (now - lastUiSync > 66 || next >= 1) {
           lastUiSync = now;
           onProgressChange?.(next);
@@ -1227,6 +1304,11 @@ export default function AsciiBloomCanvas({
     onProgressChange,
   ]);
 
+  // Foreground note/name readability flags
+  const showLetterCard = mode === 'ascii_letter' && progress >= 0.3 && progress < 0.57;
+  const showHeartHero = mode === 'ascii_heart' && progress >= 0.45;
+  const noteBody = customNote?.trim() || coreWords.letterFallback;
+
   return (
     <div
       ref={containerRef}
@@ -1237,6 +1319,117 @@ export default function AsciiBloomCanvas({
       }}
     >
       <canvas ref={canvasRef} className="block w-full h-full" />
+
+      {/* CRITICAL FIX: Front-facing foreground header — Names ALWAYS visible on frame 1! */}
+      {(recipientName || senderName) && !showLetterCard && (
+        <div className="pointer-events-none absolute top-[max(4rem,calc(env(safe-area-inset-top)+3.25rem))] inset-x-4 z-10 flex justify-center">
+          <div className="rounded-full border border-white/10 bg-[#0c0c10]/65 backdrop-blur-md px-4 py-1 text-[11px] font-mono uppercase tracking-[0.2em] text-white/85 shadow-lg">
+            {recipientName ? `For ${recipientName}` : ''}
+            {recipientName && senderName ? ' · ' : ''}
+            {senderName ? `From ${senderName}` : ''}
+          </div>
+        </div>
+      )}
+
+      {/* Mode A: Opaque Dark-Parchment Rising Note Card (ZERO envelope bleed-through!) */}
+      {showLetterCard && (
+        <div className="pointer-events-none absolute inset-x-4 top-1/2 -translate-y-[62%] z-20 flex justify-center transition-all duration-500">
+          <div className="w-full max-w-sm rounded-2xl border border-[#f5d08a]/40 bg-[#181216]/[0.96] px-6 py-5 text-center shadow-[0_24px_80px_rgba(0,0,0,0.85)]">
+            {recipientName && (
+              <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#f5d08a]/80 mb-2">
+                For {recipientName}
+              </p>
+            )}
+            <p
+              className="text-lg sm:text-xl text-[#fffbeb] italic leading-relaxed"
+              style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
+            >
+              “{noteBody}”
+            </p>
+            {senderName && (
+              <p className="mt-3 text-[11px] font-mono uppercase tracking-[0.18em] text-[#f5d08a]/70">
+                — {senderName}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Mode B: Dynamic Heart Center Hero Phrase (generous margin, NO harsh white stripe!) */}
+      {showHeartHero && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+          <div className="rounded-full bg-[#090407]/75 backdrop-blur-sm border border-rose-300/20 px-6 py-2.5 shadow-[0_0_40px_rgba(244,63,94,0.35)]">
+            <p
+              className="text-xl sm:text-3xl italic tracking-wide text-[#fff1f2]"
+              style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
+            >
+              {coreWords.heroLine}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Subtle Foreground Custom Note Footer for Portrait & Rose Finale */}
+      {!showLetterCard && customNote?.trim() && (mode !== 'ascii_heart' || progress >= 0.85) && (
+        <div className="pointer-events-none absolute inset-x-4 bottom-24 z-10 flex justify-center">
+          <p
+            className="max-w-md rounded-xl border border-white/10 bg-[#0c0c10]/72 backdrop-blur-md px-4 py-2 text-center text-sm sm:text-base italic text-white/90 shadow-lg"
+            style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
+          >
+            “{customNote.trim()}”
+          </p>
+        </div>
+      )}
+
+      {/* Closable "Tap to listen · 32 Languages" Overlay (with explicit X close button!) */}
+      {showLanguagesOverlay && (
+        <div className="absolute inset-x-3 sm:inset-x-4 bottom-20 sm:bottom-24 z-30 flex justify-center">
+          <div className="w-full max-w-xl rounded-2xl border border-white/15 bg-[#0c0c10]/92 backdrop-blur-xl px-4 py-3.5 shadow-2xl">
+            <div className="flex items-center justify-between mb-3">
+              <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-white/70">
+                Tap to listen · {preset.phrases.length} Languages
+              </div>
+              <button
+                type="button"
+                onClick={onCloseLanguagesOverlay}
+                aria-label="Close languages panel"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-full border border-white/15 bg-white/5 hover:bg-white/15 text-white/80 hover:text-white transition"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
+              {preset.phrases.map((item) => {
+                const isSpeaking = speakingLang === item.lang;
+                return (
+                  <button
+                    key={item.lang}
+                    type="button"
+                    onClick={() => handleSpeakPhrase(item)}
+                    className={`text-left rounded-xl border px-2.5 py-2 transition ${
+                      isSpeaking
+                        ? 'border-white/50 bg-white/15'
+                        : 'border-white/10 bg-white/[0.03] hover:border-white/25 hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <p className="text-xs sm:text-sm font-medium text-white truncate">{item.text}</p>
+                      <Volume2
+                        className={`w-3 h-3 shrink-0 ${
+                          isSpeaking ? 'text-rose-300 animate-pulse' : 'text-white/35'
+                        }`}
+                      />
+                    </div>
+                    <p className="text-[10px] font-mono text-white/45 mt-0.5 truncate">
+                      {item.lang}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
