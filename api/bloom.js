@@ -1,8 +1,8 @@
 const { createClient } = require('@supabase/supabase-js');
-const { BloomError, choice, digest, duration, equal, giftPayload, hashPin, invalid, newSlug, object, only, pinValue, randomToken, slugValue, text, tokenValue, verifyPin } = require('./lib/bloom-validation');
-const { NEW_BUCKET, createUpload, mediaObjects, removeMedia, signRecordMedia } = require('./lib/bloom-media');
-const { RECIPIENT_FIELDS, checked, fail, fields, gate, gateMetadata, ipOf, rateLimit, rpc, sender } = require('./lib/bloom-service');
-const inbox = require('./lib/bloom-inbox');
+const { BloomError, choice, digest, duration, equal, giftPayload, hashPin, invalid, newSlug, object, only, pinValue, randomToken, slugValue, text, tokenValue, verifyPin } = require('./_lib/bloom-validation');
+const { NEW_BUCKET, createUpload, mediaObjects, removeMedia, signRecordMedia } = require('./_lib/bloom-media');
+const { RECIPIENT_FIELDS, checked, fail, fields, gate, gateMetadata, ipOf, rateLimit, rpc, sender } = require('./_lib/bloom-service');
+const inbox = require('./_lib/bloom-inbox');
 
 const MAX_BODY = 8192;
 const ORIGIN = 'https://theflowlabs.online';
