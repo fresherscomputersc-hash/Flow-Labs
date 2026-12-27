@@ -6,7 +6,7 @@ import { ArrowDownRight, ArrowUpRight, AudioLines, Check, ChevronDown, Copy, Exp
 import { nanoid } from 'nanoid';
 import { supabase } from '@/lib/supabase';
 import { BloomAudioEngine } from '@/lib/bloom-audio';
-import { AUDIO_PRESETS, BLOOM_THEMES, EXPIRY_OPTIONS, FLOWERS, LANG_TO_BCP47, MESSAGE_PRESETS, STYLE_OPTIONS, type AnimationStyle, type AudioPreset, type BloomShareRecord, type BloomTheme, type ExpiryOption, type FlowerType, type MessageType } from '@/lib/bloom-data';
+import { AUDIO_PRESETS, ARRANGEMENT_OPTIONS, BLOOM_THEMES, EXPIRY_OPTIONS, FLOWERS, LANG_TO_BCP47, MESSAGE_PRESETS, PHOTO_SUBJECT_OPTIONS, PIXEL_STYLE_OPTIONS, STYLE_OPTIONS, type AnimationStyle, type AudioPreset, type BloomArrangement, type BloomShareRecord, type BloomTheme, type ExpiryOption, type FlowerType, type MessageType, type PhotoSubject, type PixelStyle } from '@/lib/bloom-data';
 import { BLOOM_PREVIEW_KEY, giftDates, mediaType, telegramShare, whatsappShare } from '@/components/bloom/studio-utils';
 import VoiceRecorder from '@/components/bloom/VoiceRecorder';
 import GiftCardModal from '@/components/bloom/GiftCardModal';
@@ -14,10 +14,11 @@ import PhotoPrep from '@/components/bloom/PhotoPrep';
 import SenderInbox from '@/components/bloom/SenderInbox';
 
 const BotanicalCanvas = dynamic(() => import('@/components/bloom/BotanicalBloomCanvas'), { ssr: false, loading: () => <div className="bloom-stage-loading"><Flower2 aria-hidden="true" size={52} strokeWidth={1}/><span>Preparing the flower</span></div> });
+const MessageFlower = dynamic(() => import('@/components/bloom/MessageFlowerCanvas'), { ssr: false });
+const CrispPhoto = dynamic(() => import('@/components/bloom/CrispPhotoReveal'), { ssr: false });
 const Characters = dynamic(() => import('@/components/bloom/AsciiBloomCanvas'), { ssr: false });
 const Constellation = dynamic(() => import('@/components/bloom/BloomCanvas'), { ssr: false });
 
-const chapters = [ ['Bud', 0], ['Opening', .46], ['In bloom', .68] ] as const;
 const flowerCopy: Record<FlowerType, string> = { rose:'Layered & soft', sunflower:'Warm & open', lotus:'Quiet & sculptural', sakura:'Delicate & airy' };
 const occasionOrder: MessageType[] = ['love', 'birthday', 'thank_you', 'miss_you', 'sorry', 'anniversary', 'congrats', 'get_well', 'custom'];
 type MediaKind = 'photo' | 'photo_2' | 'audio' | 'voice_note';
@@ -55,8 +56,11 @@ function Group({ title, children, number }: { title: string; children: ReactNode
 
 export default function BloomStudioPage() {
   const [flower, setFlower] = useState<FlowerType>('rose');
+  const [arrangement, setArrangement] = useState<BloomArrangement>('single');
   const [style, setStyle] = useState<AnimationStyle>('botanical');
   const [theme, setTheme] = useState<BloomTheme>('default');
+  const [photoSubject, setPhotoSubject] = useState<PhotoSubject>('portrait');
+  const [pixelStyle, setPixelStyle] = useState<PixelStyle>('halftone');
   const [message, setMessage] = useState<MessageType>('love');
   const [language, setLanguage] = useState('');
   const [phrase, setPhrase] = useState('');
@@ -121,7 +125,7 @@ export default function BloomStudioPage() {
   }, []);
 
   useEffect(() => {
-    if (!playing || reduce || (style !== 'botanical' && style !== 'constellation')) return;
+    if (!playing || reduce || (style !== 'botanical' && style !== 'constellation' && style !== 'typographic')) return;
     let frame = 0;
     const startedAt = performance.now();
     const start = progress;
@@ -136,6 +140,11 @@ export default function BloomStudioPage() {
     // A playback run starts at the last settled progress. Scrubbing stops the run.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, reduce, style]);
+
+  const chapters = primary
+    ? ([['Bud', 0], ['Opening', 0.46], ['In bloom', 0.68], [photoSubject === 'eye' ? 'Eye reveal' : 'Pixel reveal', 0.96]] as const)
+    : ([['Bud', 0], ['Opening', 0.46], ['In bloom', 0.68]] as const);
+  const showPhotoStage = Boolean(primary) && (style === 'ascii_portrait' || progress >= 0.74);
 
   const scrub = (next: number) => { setPlaying(false); setProgress(next); };
   const toggleAudio = () => {
@@ -178,6 +187,7 @@ export default function BloomStudioPage() {
       const dates = checkDraft();
       const record: BloomShareRecord = {
         id: 'preview', slug: 'preview', flower_type: flower, message_type: message, animation_style: style, theme,
+        arrangement, photo_subject: photoSubject, pixel_style: pixelStyle,
         recipient_name: recipient.trim() || null, sender_name: sender.trim() || null, custom_note: note.trim() || null,
         message_phrase: messageText, message_language: languageTag, photo_url: primary?.url ?? null, photo_url_2: secondary?.url ?? null,
         audio_url: track?.url ?? null, audio_preset: track ? null : preset || null, voice_note_url: voice?.url ?? null,
@@ -219,7 +229,7 @@ export default function BloomStudioPage() {
         if (Object.keys(paths).length !== files.length) throw new Error('The studio did not accept every file. Your draft is still here.');
       }
       const result = await bloomRequest<Created>('create', {
-        slug, flower_type: flower, animation_style: style, theme, message_type: message,
+        slug, flower_type: flower, animation_style: style, theme, arrangement, photo_subject: photoSubject, pixel_style: pixelStyle, message_type: message,
         message_phrase: messageText, message_language: languageTag, recipient_name: recipient.trim() || null, sender_name: sender.trim() || null, custom_note: note.trim() || null,
         ...(files.length ? { media_paths: paths, uploadGrant: grant } : {}),
         audio_preset: track ? null : preset || null, reveal_at: garden ? null : dates.revealAt,
@@ -249,22 +259,32 @@ export default function BloomStudioPage() {
     {inbox && <SenderInbox legacyToken={tracker} onClose={() => setInbox(false)}/>}
     <div className={`bloom-workbench${expanded ? ' bloom-expanded' : ''}`}>
       <section className="bloom-preview" aria-label="Live gift preview">
-        <div className="bloom-preview-top"><span>{style === 'botanical' || style === 'constellation' ? FLOWERS[flower].name : STYLE_OPTIONS.find(item => item.id === style)?.label}</span><button type="button" onClick={() => setExpanded(!expanded)} aria-pressed={expanded}><Expand size={15} aria-hidden="true"/>{expanded ? 'Back to studio' : 'Expand preview'}</button></div>
+        <div className="bloom-preview-top"><span>{showPhotoStage ? (photoSubject === 'eye' ? 'Eye print' : 'Pixel print') : `${FLOWERS[flower].name}${arrangement === 'bouquet' ? ' bouquet' : ''} · ${STYLE_OPTIONS.find(item => item.id === style)?.shortLabel ?? '3D'}`}</span><button type="button" onClick={() => setExpanded(!expanded)} aria-pressed={expanded}><Expand size={15} aria-hidden="true"/>{expanded ? 'Back to studio' : 'Expand preview'}</button></div>
         <div className="bloom-stage" data-theme={theme}>
-          {style === 'botanical' ? <BotanicalCanvas flowerType={flower} theme={theme} progress={progress} isPlaying={false} className="bloom-renderer"/>
-            : style === 'constellation' ? <Constellation animationStyle="constellation" flowerType={flower} messageType={message} theme={theme} progress={progress} isPlaying={false} showOverlays={false} className="bloom-renderer"/>
-            : style === 'ascii_portrait' && !primary ? <div className="bloom-stage-loading"><ImagePlus aria-hidden="true" size={43} strokeWidth={1.2}/><span>Add a photo to see your portrait here.</span><a href="#bloom-media">Go to photos <ArrowDownRight size={14} aria-hidden="true"/></a></div>
-            : <Characters mode={style === 'ascii_portrait' || style === 'ascii_heart' ? style : 'ascii_letter'} messageType={message} theme={theme} progress={progress} isPlaying={playing && !reduce} onProgressChange={setProgress} photoUrl={primary?.url} className="bloom-renderer"/>}
+          {showPhotoStage && primary ? (
+            <CrispPhoto photoUrl={primary.url} subject={photoSubject} pixelStyle={pixelStyle} progress={style === 'ascii_portrait' ? Math.min(1, Math.max(0.25, progress / 0.85)) : Math.min(1, Math.max(0, (progress - 0.74) / 0.24))} className="bloom-renderer"/>
+          ) : style === 'ascii_portrait' && !primary ? (
+            <div className="bloom-stage-loading"><ImagePlus aria-hidden="true" size={43} strokeWidth={1.2}/><span>Add a photo or eye close-up to see it rendered here.</span><a href="#bloom-media">Go to photos <ArrowDownRight size={14} aria-hidden="true"/></a></div>
+          ) : style === 'botanical' ? (
+            <BotanicalCanvas flowerType={flower} arrangement={arrangement} theme={theme} progress={progress} isPlaying={false} interactive className="bloom-renderer"/>
+          ) : style === 'typographic' ? (
+            <MessageFlower flowerType={flower} arrangement={arrangement} messageType={message} theme={theme} customPhrase={phrase.trim() || (message === 'custom' ? '' : selectedPhrase?.text)} customLanguage={language || 'English'} progress={progress} isPlaying={false} className="bloom-renderer"/>
+          ) : style === 'constellation' ? (
+            <Constellation animationStyle="constellation" flowerType={flower} messageType={message} theme={theme} progress={progress} isPlaying={false} showOverlays={false} className="bloom-renderer"/>
+          ) : (
+            <Characters mode={style === 'ascii_heart' ? 'ascii_heart' : 'ascii_letter'} messageType={message} theme={theme} progress={progress} isPlaying={playing && !reduce} onProgressChange={setProgress} photoUrl={primary?.url} className="bloom-renderer"/>
+          )}
         </div>
-        <div className="bloom-proof"><div><span>{recipient.trim() ? `For ${recipient.trim()}` : 'A Bloom for someone'}</span><p lang={languageTag ?? undefined} dir="auto">{messageText || 'Your words go here.'}</p></div><div className="bloom-scrub"><button type="button" aria-label={playing ? 'Pause animation' : 'Play animation'} onClick={() => { if (reduce) { scrub(progress >= .65 ? 0 : .68); return; } if (!playing && progress >= .68) setProgress(0); setPlaying(!playing); }}>{playing ? <Pause size={16}/> : <Play size={16}/>}</button><button type="button" aria-label="Reset to bud" onClick={() => scrub(0)}><RotateCcw size={15}/></button><label><span className="bloom-visually-hidden">Flower animation position</span><input type="range" min={0} max={1000} value={Math.round(progress * 1000)} onChange={event => scrub(Number(event.target.value) / 1000)}/></label></div></div>
+        <div className="bloom-proof"><div><span>{recipient.trim() ? `For ${recipient.trim()}` : 'A Bloom for someone'}</span><p lang={languageTag ?? undefined} dir="auto">{messageText || 'Your words go here.'}</p></div><div className="bloom-scrub"><button type="button" aria-label={playing ? 'Pause animation' : 'Play animation'} onClick={() => { if (reduce) { scrub(progress >= .65 ? 0 : .68); return; } if (!playing && progress >= (primary ? .98 : .68)) setProgress(0); setPlaying(!playing); }}>{playing ? <Pause size={16}/> : <Play size={16}/>}</button><button type="button" aria-label="Reset to bud" onClick={() => scrub(0)}><RotateCcw size={15}/></button><label><span className="bloom-visually-hidden">Flower animation position</span><input type="range" min={0} max={1000} value={Math.round(progress * 1000)} onChange={event => scrub(Number(event.target.value) / 1000)}/></label></div></div>
         <div className="bloom-chapters" aria-label="Preview stages">{chapters.map(([label, point]) => <button key={label} aria-pressed={Math.abs(progress-point) < .05} type="button" onClick={() => scrub(point)}>{label}</button>)}</div>
       </section>
       <form className="bloom-editor" onSubmit={makeGift}>
         <div className="bloom-editor-intro"><h1>{garden ? 'Add your flower.' : 'Make a Bloom.'}</h1><p>{garden ? <>Contribute to this bouquet{garden.reveal_at ? `, opening ${dateLabel(garden.reveal_at)}` : ''}.</> : 'Pick a flower, leave a few words, and send something they can open.'}</p></div>
         <fieldset disabled={saving}>
           <Group title="Choose a flower" number="1">
-            <div className="bloom-flower-grid">{(Object.keys(FLOWERS) as FlowerType[]).map(id => <button type="button" key={id} aria-pressed={flower === id && style === 'botanical'} onClick={() => { setFlower(id); setStyle('botanical'); scrub(.68); }}><span className={`bloom-petal bloom-petal-${id}`} aria-hidden="true"/><span>{FLOWERS[id].name}<small>{flowerCopy[id]}</small></span></button>)}</div>
-            <div className="bloom-style-list" aria-label="Other visual styles">{STYLE_OPTIONS.filter(item => item.id !== 'botanical').map(item => <button key={item.id} type="button" aria-pressed={style === item.id} title={item.hint} onClick={() => { setStyle(item.id); scrub(item.id === 'ascii_letter' ? 0 : .68); }}>{item.shortLabel}</button>)}</div>
+            <div className="bloom-flower-grid">{(Object.keys(FLOWERS) as FlowerType[]).map(id => <button type="button" key={id} aria-pressed={flower === id} onClick={() => { setFlower(id); if (style === 'ascii_portrait') setStyle('botanical'); scrub(.68); }}><span className={`bloom-petal bloom-petal-${id}`} aria-hidden="true"/><span>{FLOWERS[id].name}<small>{flowerCopy[id]}</small></span></button>)}</div>
+            <div className="bloom-arrangement-list" role="group" aria-label="Arrangement">{ARRANGEMENT_OPTIONS.map(opt => <button type="button" key={opt.id} aria-pressed={arrangement === opt.id} title={opt.hint} onClick={() => { setArrangement(opt.id); scrub(.68); }}>{opt.label}</button>)}</div>
+            <div className="bloom-style-list" aria-label="Visual style">{STYLE_OPTIONS.map(item => <button key={item.id} type="button" aria-pressed={style === item.id} title={item.hint} onClick={() => { setStyle(item.id); scrub(item.id === 'ascii_letter' ? 0 : .68); }}>{item.shortLabel}</button>)}</div>
             <div className="bloom-theme-list" aria-label="Mood">{Object.values(BLOOM_THEMES).map(mood => <button type="button" title={mood.name} key={mood.id} aria-pressed={theme === mood.id} onClick={() => setTheme(mood.id)}><i aria-hidden="true" style={{ background: mood.swatch }}/>{mood.name}</button>)}</div>
           </Group>
           <Group title="Say something" number="2">
@@ -274,7 +294,54 @@ export default function BloomStudioPage() {
             <Field label="A note for them"><textarea value={note} onChange={event => setNote(event.target.value)} maxLength={160} rows={3} placeholder="A detail only the two of you would know." dir="auto"/><small className="bloom-note-count">{note.length}/160</small></Field>
           </Group>
           <Group title="Make it theirs" number="3">
-            <div id="bloom-media" className="bloom-media"><PhotoPrep label="First photo" file={primary?.file ?? null} onChange={setPrimary}/><PhotoPrep label="Second photo · before and after" file={secondary?.file ?? null} onChange={setSecondary}/></div>
+            <div id="bloom-media" className="bloom-media">
+              <div className="bloom-arrangement-list" role="group" aria-label="Photo subject">
+                {PHOTO_SUBJECT_OPTIONS.map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={photoSubject === opt.id}
+                    title={opt.hint}
+                    onClick={() => {
+                      setPhotoSubject(opt.id);
+                      setPixelStyle(opt.id === 'eye' ? 'braille' : 'halftone');
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <PhotoPrep
+                label={photoSubject === 'eye' ? 'Eye close-up (cropped to 2.8:1 & shown only as dots/ASCII)' : 'Photo reveal at the end of the bloom (shown only as dots/ASCII)'}
+                file={primary?.file ?? null}
+                subject={photoSubject}
+                onChange={(file) => { setPrimary(file); if (file) scrub(0.96); }}
+              />
+              {primary && (
+                <>
+                  <div className="bloom-style-list" role="group" aria-label="Pixel print style">
+                    {PIXEL_STYLE_OPTIONS.map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={pixelStyle === opt.id}
+                        title={opt.hint}
+                        onClick={() => { setPixelStyle(opt.id); scrub(0.96); }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="bloom-mini-preview" style={{ aspectRatio: photoSubject === 'eye' ? '2.8 / 1' : '4 / 5' }}>
+                    <CrispPhoto photoUrl={primary.url} subject={photoSubject} pixelStyle={pixelStyle} progress={1} compact />
+                  </div>
+                  <p className="bloom-privacy-tip">Only the stylized print is shown to the recipient (original EXIF metadata is stripped). Consider adding a PIN or Open once for close-up photos.</p>
+                </>
+              )}
+              {photoSubject !== 'eye' && (
+                <PhotoPrep label="Second photo (optional)" file={secondary?.file ?? null} subject="portrait" onChange={setSecondary}/>
+              )}
+            </div>
             <div className="bloom-audio-row"><Field label="Background sound"><select value={preset} onChange={event => { resetAudio(); setPreset(event.target.value as AudioPreset | ''); }}><option value="">No background sound</option>{AUDIO_PRESETS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field><button type="button" className="bloom-outline" disabled={!preset && !track} onClick={toggleAudio}><Volume2 size={15} aria-hidden="true"/>{listening ? 'Stop' : 'Listen'}</button></div>
             <div className="bloom-file-row"><label className="bloom-upload"><AudioLines size={17} aria-hidden="true"/> {track ? track.file.name : 'Add your own audio'}<input type="file" accept="audio/mpeg,audio/wav,audio/mp4,.mp3,.wav,.m4a" onChange={event => { chooseAudio(event.target.files?.[0]); event.target.value = ''; }}/></label>{track && <button className="bloom-plain" type="button" onClick={() => { resetAudio(); setTrack(null); }}>Remove audio</button>}</div>
             <VoiceRecorder onRecorded={onVoice} existingUrl={voice?.url ?? null}/>

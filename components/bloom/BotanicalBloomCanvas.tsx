@@ -2,15 +2,18 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { BLOOM_THEMES, FLOWERS, type BloomTheme, type FlowerType } from '@/lib/bloom-data';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { BLOOM_THEMES, FLOWERS, type BloomArrangement, type BloomTheme, type FlowerType } from '@/lib/bloom-data';
 import { BotanicalStill } from './botanical-still';
-import { buildSpecimen, clampProgress, frameSpecimen } from './botanical-specimen';
+import { buildBouquet, buildSpecimen, clampProgress, getPerspectiveTarget } from './botanical-specimen';
 
 export interface BotanicalBloomCanvasProps {
   flowerType: FlowerType;
+  arrangement?: BloomArrangement;
   theme?: BloomTheme;
   progress: number;
   isPlaying?: boolean;
+  interactive?: boolean;
   onProgressChange?: (next: number) => void;
   className?: string;
 }
@@ -20,9 +23,11 @@ const SNAP_AT = 0.48;
 
 export function BotanicalBloomCanvas({
   flowerType,
+  arrangement = 'single',
   theme = 'default',
   progress,
   isPlaying = false,
+  interactive = true,
   onProgressChange,
   className,
 }: BotanicalBloomCanvasProps) {
@@ -49,7 +54,6 @@ export function BotanicalBloomCanvas({
 
   useLayoutEffect(() => {
     const p = clampProgress(progress);
-    // Acknowledge the clock's own updates without rewinding between reports.
     if (!isPlaying || p !== lastReported.current) {
       position.current = p;
       lastReported.current = null;
@@ -132,7 +136,7 @@ export function BotanicalBloomCanvas({
       canvas.className = 'block h-full w-full';
       let renderer: THREE.WebGLRenderer;
       try {
-        const context = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' });
+        const context = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'high-performance' });
         if (!context) return;
         renderer = new THREE.WebGLRenderer({ canvas, context });
       } catch {
@@ -140,64 +144,124 @@ export function BotanicalBloomCanvas({
       }
 
       const scene = new THREE.Scene();
-      const camera = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 50);
-      const specimen = buildSpecimen(flowerType, theme);
+      const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 60);
+      const framing = getPerspectiveTarget(flowerType, arrangement);
+      camera.position.set(
+        Math.sin(-0.18) * framing.distance,
+        framing.target.y + Math.sin(framing.elevation) * framing.distance,
+        Math.cos(-0.18) * framing.distance,
+      );
+
+      const specimen = arrangement === 'bouquet'
+        ? buildBouquet(flowerType, theme)
+        : buildSpecimen(flowerType, theme);
       scene.add(specimen.root);
+
+      const controls = new OrbitControls(camera, canvas);
+      controls.target.copy(framing.target);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.065;
+      controls.enablePan = false;
+      controls.enableZoom = interactive;
+      controls.enableRotate = interactive;
+      controls.minDistance = framing.minDistance;
+      controls.maxDistance = framing.maxDistance;
+      controls.minPolarAngle = 0.22;
+      controls.maxPolarAngle = Math.PI * 0.56;
+      controls.autoRotate = true;
+      controls.autoRotateSpeed = arrangement === 'bouquet' ? 0.58 : 0.72;
+      controls.update();
+
       renderer.setClearColor(0x000000, 0);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.14;
+      renderer.toneMappingExposure = 1.18;
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-      const key = new THREE.DirectionalLight('#ffe6ca', 2.45);
-      key.position.set(-3.5, 6.5, 4.6);
-      key.target.position.set(0, 2.1, 0);
+      const key = new THREE.DirectionalLight('#ffead2', 2.65);
+      key.position.set(-4.2, 7.6, 5.2);
+      key.target.position.set(0, 2.2, 0);
       key.castShadow = true;
       key.shadow.mapSize.set(1024, 1024);
-      key.shadow.camera.left = key.shadow.camera.bottom = -3.2;
-      key.shadow.camera.right = key.shadow.camera.top = 3.2;
+      key.shadow.camera.left = key.shadow.camera.bottom = -4.2;
+      key.shadow.camera.right = key.shadow.camera.top = 4.2;
       key.shadow.camera.near = 0.5;
-      key.shadow.camera.far = 13;
-      key.shadow.normalBias = 0.012;
+      key.shadow.camera.far = 16;
+      key.shadow.normalBias = 0.015;
       key.shadow.bias = -0.00025;
-      key.shadow.intensity = 0.64;
-      const rim = new THREE.DirectionalLight('#ffd3a6', 2.12);
-      rim.position.set(3.8, 4.9, -3.4);
-      const fill = new THREE.DirectionalLight('#dae3dd', 0.48);
-      fill.position.set(5, 0.9, 5);
-      scene.add(key, key.target, rim, fill, new THREE.HemisphereLight('#e5d5c1', '#5c594d', 0.87));
+
+      const rim = new THREE.DirectionalLight('#ffd7b2', 2.15);
+      rim.position.set(4.5, 5.2, -4.4);
+      const fill = new THREE.DirectionalLight('#dbe5de', 0.62);
+      fill.position.set(5, 1.2, 5.4);
+      scene.add(key, key.target, rim, fill, new THREE.HemisphereLight('#efe2d0', '#585348', 0.94));
       host.append(canvas);
+
+      // Pause auto-rotation while user drags; resume gently after release
+      let userDragging = false;
+      let resumeTimer: number | null = null;
+      const onStart = () => {
+        userDragging = true;
+        controls.autoRotate = false;
+        if (resumeTimer !== null) window.clearTimeout(resumeTimer);
+      };
+      const onEnd = () => {
+        userDragging = false;
+        if (resumeTimer !== null) window.clearTimeout(resumeTimer);
+        resumeTimer = window.setTimeout(() => { if (!userDragging) controls.autoRotate = true; }, 3500);
+      };
+      controls.addEventListener('start', onStart);
+      controls.addEventListener('end', onEnd);
 
       let width = 0;
       let height = 0;
       let lost = false;
       let ready = false;
-      let lastDraw = -1;
+      let rafId = 0;
+      let disposed = false;
 
-      const draw = (p: number) => {
-        const shot = Math.min(p, 0.72);
-        if (lost || width < 2 || height < 2 || shot === lastDraw) return;
-        lastDraw = shot;
-        specimen.pose(shot);
-        frameSpecimen(camera, flowerType, width / height, shot);
+      const renderScene = () => {
+        if (disposed || lost || width < 2 || height < 2) return;
+        controls.update();
         renderer.render(scene, camera);
         if (!ready) {
           ready = true;
           setHasFrame(true);
         }
       };
+
+      const loop = () => {
+        if (disposed || lost) return;
+        rafId = requestAnimationFrame(loop);
+        if (document.hidden) return;
+        renderScene();
+      };
+
+      const draw = (p: number) => {
+        const shot = Math.min(Math.max(p, 0), 0.78);
+        specimen.pose(shot);
+        renderScene();
+      };
+
       const resize = () => {
         const nextWidth = host.clientWidth;
         const nextHeight = host.clientHeight;
         if (lost || nextWidth < 2 || nextHeight < 2) return;
         width = nextWidth;
         height = nextHeight;
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65, Math.sqrt(1800000 / (width * height))));
+        const aspect = width / height;
+        camera.aspect = aspect;
+        // Pull back gently on tall narrow phone screens so the full bouquet stays framed
+        const portraitPad = aspect < 0.85 ? 1 + (0.85 - aspect) * 0.65 : 1;
+        controls.minDistance = framing.minDistance * portraitPad * 0.85;
+        controls.maxDistance = framing.maxDistance * portraitPad * 1.15;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75, Math.sqrt(1800000 / (width * height))));
         renderer.setSize(width, height, false);
-        lastDraw = -1;
         draw(position.current);
       };
+
       const onLost = (event: Event) => {
         event.preventDefault();
         ready = false;
@@ -214,9 +278,17 @@ export function BotanicalBloomCanvas({
       observer?.observe(host);
       window.addEventListener('resize', resize);
       paint.current = draw;
+      resize();
+      rafId = requestAnimationFrame(loop);
 
       cleanup = () => {
+        disposed = true;
+        cancelAnimationFrame(rafId);
+        if (resumeTimer !== null) window.clearTimeout(resumeTimer);
         paint.current = null;
+        controls.removeEventListener('start', onStart);
+        controls.removeEventListener('end', onEnd);
+        controls.dispose();
         observer?.disconnect();
         window.removeEventListener('resize', resize);
         canvas.removeEventListener('webglcontextlost', onLost);
@@ -228,7 +300,6 @@ export function BotanicalBloomCanvas({
         renderer.forceContextLoss();
         canvas.remove();
       };
-      resize();
     }
 
     initialize();
@@ -237,20 +308,33 @@ export function BotanicalBloomCanvas({
       motion.removeEventListener('change', initialize);
       cleanup?.();
     };
-  }, [flowerType, theme]);
+  }, [flowerType, arrangement, theme, interactive]);
+
+  const bg = BLOOM_THEMES[theme].bgHex;
+  const label = `${FLOWERS[flowerType].name}${arrangement === 'bouquet' ? ' bouquet' : ''} in 3D`;
 
   return (
     <div
       className={`relative h-full w-full overflow-hidden ${className ?? ''}`}
       role="img"
-      aria-label={`${FLOWERS[flowerType].name} specimen`}
+      aria-label={label}
       style={{
-        backgroundColor: BLOOM_THEMES[theme].bgHex,
-        backgroundImage: 'radial-gradient(ellipse at 38% 32%, #6e4a3724 0%, #42302510 48%, transparent 76%)',
+        backgroundColor: bg,
+        backgroundImage: 'radial-gradient(ellipse at 38% 32%, #8b6a5228 0%, #4b392b14 52%, transparent 78%)',
+        cursor: interactive ? 'grab' : 'default',
+        touchAction: interactive ? 'none' : 'pan-y',
       }}
     >
       {!hasFrame && <BotanicalStill flowerType={flowerType} isOpen={isOpen} />}
-      <div ref={stage} aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ visibility: hasFrame ? 'visible' : 'hidden' }} />
+      <div ref={stage} className="absolute inset-0" style={{ visibility: hasFrame ? 'visible' : 'hidden' }} />
+      {hasFrame && interactive && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-2 right-2.5 rounded-full bg-black/35 px-2.5 py-0.5 text-[11px] tracking-wide text-[#f0dfd0]/85 backdrop-blur-sm"
+        >
+          Drag to turn 3D
+        </span>
+      )}
     </div>
   );
 }

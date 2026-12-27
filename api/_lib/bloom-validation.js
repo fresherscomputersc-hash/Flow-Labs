@@ -117,7 +117,7 @@ function language(value) {
 }
 
 function giftPayload(body, now) {
-  only(body, ['slug', 'flower_type', 'message_type', 'animation_style', 'theme', 'recipient_name', 'sender_name', 'custom_note', 'message_phrase', 'message_language', 'uploadGrant', 'media_paths', 'audio_preset', 'reveal_at', 'expiry_option', 'burn_after_read', 'pin', 'pin_hint', 'garden_slug', 'invite_token']);
+  only(body, ['slug', 'flower_type', 'message_type', 'animation_style', 'theme', 'arrangement', 'photo_subject', 'pixel_style', 'recipient_name', 'sender_name', 'custom_note', 'message_phrase', 'message_language', 'uploadGrant', 'media_paths', 'audio_preset', 'reveal_at', 'expiry_option', 'burn_after_read', 'pin', 'pin_hint', 'garden_slug', 'invite_token']);
   const slug = newSlug(body.slug);
   const messageType = choice(body.message_type, ['love', 'sorry', 'miss_you', 'thank_you', 'birthday', 'congrats', 'anniversary', 'get_well', 'custom'], 'message preset');
   const phrase = text(body.message_phrase, 160, 'message phrase');
@@ -138,6 +138,9 @@ function giftPayload(body, now) {
     message_type: messageType,
     animation_style: choice(body.animation_style ?? 'botanical', ['botanical', 'typographic', 'constellation', 'ascii_heart', 'ascii_letter', 'ascii_portrait', 'classic_rose'], 'animation style'),
     theme: choice(body.theme ?? 'default', ['default', 'midnight_velvet', 'gold_leaf', 'aurora', 'obsidian_ink'], 'theme'),
+    arrangement: choice(body.arrangement ?? 'single', ['single', 'bouquet'], 'arrangement'),
+    photo_subject: choice(body.photo_subject ?? 'portrait', ['portrait', 'eye'], 'photo subject'),
+    pixel_style: choice(body.pixel_style ?? (body.photo_subject === 'eye' ? 'braille' : 'halftone'), ['halftone', 'braille', 'mosaic', 'ascii'], 'pixel style'),
     recipient_name: text(body.recipient_name, 40, 'recipient name'),
     sender_name: text(body.sender_name, 40, 'sender name'),
     custom_note: text(body.custom_note, 160, 'note'),

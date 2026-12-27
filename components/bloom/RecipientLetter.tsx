@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Music2, Volume2 } from 'lucide-react';
 import { BloomAudioEngine } from '@/lib/bloom-audio';
 import { LANG_TO_BCP47, MESSAGE_PRESETS, type BloomShareRecord } from '@/lib/bloom-data';
 import { RecipientMediaRefresh } from './RecipientMediaRefresh';
+import CrispPhotoReveal from './CrispPhotoReveal';
 import styles from './RecipientStationery.module.css';
 
 const languageTags = {
@@ -34,43 +35,6 @@ function senderLanguage(value?: string | null) {
   } catch {
     return { name: 'English', tag: 'en' };
   }
-}
-
-function RecipientPhotos({ first, second, Heading }: { first: string; second?: string; Heading: 'h2' | 'h3' }) {
-  const [position, setPosition] = useState(50);
-  const sliderId = useId();
-  const adjust = (event: PointerEvent<HTMLDivElement>) => {
-    const { left, width } = event.currentTarget.getBoundingClientRect();
-    if (width > 0) setPosition(Math.round(Math.max(0, Math.min(100, (event.clientX - left) / width * 100))));
-  };
-
-  return (
-    <section className={styles.section}>
-      <Heading className={styles.subheading}>{second ? 'Two moments' : 'A shared photo'}</Heading>
-      {second ? (
-        <>
-          <div
-            className={styles.photo}
-            style={{ touchAction: 'pan-y', cursor: 'ew-resize' }}
-            onPointerDown={(event) => {
-              if (event.button !== 0) return;
-              event.currentTarget.setPointerCapture(event.pointerId);
-              adjust(event);
-            }}
-            onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) adjust(event); }}
-          >
-            <img src={second} alt="After photo" draggable={false} loading="lazy" />
-            <img src={first} alt="Before photo" draggable={false} loading="lazy" style={{ clipPath: `inset(0 ${100 - position}% 0 0)` }} />
-            <span aria-hidden="true" className={styles.photoDivider} style={{ left: `${position}%` }} />
-            <span aria-hidden="true" className={styles.photoLabel}>Before</span>
-            <span aria-hidden="true" className={styles.photoLabel}>After</span>
-          </div>
-          <label htmlFor={sliderId} className={styles.copy}>Compare the before and after photos</label>
-          <input id={sliderId} className={styles.slider} type="range" min={0} max={100} value={position} aria-valuetext={`${position}% before, ${100 - position}% after`} onChange={(event) => setPosition(Number(event.target.value))} />
-        </>
-      ) : <img src={first} alt="Photo shared with this bloom" className={styles.singlePhoto} loading="lazy" />}
-    </section>
-  );
 }
 
 export function RecipientLetter({ record, preview = false, reloadMedia, Heading = 'h2' }: { record: LetterRecord; preview?: boolean; reloadMedia?: () => Promise<void>; Heading?: 'h2' | 'h3' }) {
@@ -225,7 +189,39 @@ export function RecipientLetter({ record, preview = false, reloadMedia, Heading 
           {audioError && <p className={styles.error} role="status">{audioError}</p>}
         </section>
       )}
-      {(first || second) && <RecipientPhotos Heading={Heading} first={first ?? second!} second={first ? second : undefined} />}
+      {(first || second) && (
+        <section className={styles.section}>
+          <Heading className={styles.subheading}>
+            {record.photo_subject === 'eye' ? 'Close-up print' : 'Stylized print'}
+          </Heading>
+          <div
+            className={styles.photo}
+            style={{ aspectRatio: record.photo_subject === 'eye' ? '2.8 / 1' : '4 / 5', background: '#0e0b0d' }}
+          >
+            <CrispPhotoReveal
+              photoUrl={first ?? second!}
+              subject={record.photo_subject ?? 'portrait'}
+              pixelStyle={record.pixel_style ?? (record.photo_subject === 'eye' ? 'braille' : 'halftone')}
+              progress={1}
+              compact
+            />
+          </div>
+          {second && first && (
+            <div
+              className={styles.photo}
+              style={{ marginTop: '.75rem', aspectRatio: '4 / 5', background: '#0e0b0d' }}
+            >
+              <CrispPhotoReveal
+                photoUrl={second}
+                subject="portrait"
+                pixelStyle={record.pixel_style ?? 'halftone'}
+                progress={1}
+                compact
+              />
+            </div>
+          )}
+        </section>
+      )}
       {!preview && reloadMedia && <RecipientMediaRefresh record={record} reload={reloadMedia} />}
     </div>
   );

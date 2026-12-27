@@ -1,4 +1,7 @@
 export type FlowerType = 'rose' | 'sunflower' | 'lotus' | 'sakura';
+export type BloomArrangement = 'single' | 'bouquet';
+export type PhotoSubject = 'portrait' | 'eye';
+export type PixelStyle = 'halftone' | 'braille' | 'mosaic' | 'ascii';
 export type MessageType = 'love' | 'sorry' | 'miss_you' | 'thank_you' | 'birthday' | 'anniversary' | 'congrats' | 'get_well' | 'custom';
 export type AnimationStyle =
   | 'botanical'
@@ -34,12 +37,34 @@ export interface StyleOptionMeta {
 }
 
 export const STYLE_OPTIONS: StyleOptionMeta[] = [
-  { id: 'botanical', label: 'Botanical', shortLabel: 'Botanical', hint: 'A flower unfolding petal by petal' },
+  { id: 'botanical', label: '3D Botanical', shortLabel: '3D Botanical', hint: 'An interactive 3D flower or bouquet' },
+  { id: 'typographic', label: 'Message Flower', shortLabel: 'Message Flower', hint: 'Your flower written in 12 clean languages' },
+  { id: 'ascii_portrait', label: 'Pixel / Eye Print', shortLabel: 'Photo / Eye', hint: 'A crisp dot, Braille, mosaic, or ASCII reveal' },
   { id: 'ascii_letter', label: 'Letter to Rose', shortLabel: 'Letter', hint: 'An envelope opens into a digital rose' },
   { id: 'ascii_heart', label: 'Heart Morph', shortLabel: 'Heart', hint: 'A heart drawn from characters' },
-  { id: 'ascii_portrait', label: 'Photo Portrait', shortLabel: 'Portrait', hint: 'Your photo turns into a character print' },
-  { id: 'constellation', label: 'Constellation', shortLabel: 'Constellation', hint: 'A flower traced in starlight' },
 ];
+
+export const ARRANGEMENT_OPTIONS: { id: BloomArrangement; label: string; hint: string }[] = [
+  { id: 'single', label: 'Single stem', hint: 'One sculptural bloom' },
+  { id: 'bouquet', label: 'Bouquet', hint: 'A tied bunch of stems' },
+];
+
+export const PHOTO_SUBJECT_OPTIONS: { id: PhotoSubject; label: string; hint: string; aspect: number }[] = [
+  { id: 'portrait', label: 'Full photo', hint: '4:5 portrait frame', aspect: 4 / 5 },
+  { id: 'eye', label: 'Eye close-up', hint: 'Wide 2.8:1 iris & lash crop', aspect: 2.8 },
+];
+
+export const PIXEL_STYLE_OPTIONS: { id: PixelStyle; label: string; hint: string }[] = [
+  { id: 'halftone', label: 'Dots', hint: 'Color halftone dots' },
+  { id: 'braille', label: 'Braille', hint: 'Ultra-sharp 2×4 dots (best for eyes)' },
+  { id: 'mosaic', label: 'Mosaic', hint: 'Crisp micro pixel tiles' },
+  { id: 'ascii', label: 'ASCII', hint: 'High-density shaded text' },
+];
+
+export const MESSAGE_FLOWER_LANGS = [
+  'English', 'Hindi', 'Odia', 'Tamil', 'Bengali', 'Telugu',
+  'French', 'Spanish', 'Japanese', 'Korean', 'Arabic', 'Italian',
+] as const;
 export type AudioPreset = 'velvet_pad' | 'celestial_chime' | 'sakura_drone';
 export type BloomPhase = 'bud' | 'stem' | 'bloom' | 'read' | 'finale';
 export type BloomTheme = 'default' | 'midnight_velvet' | 'gold_leaf' | 'aurora' | 'obsidian_ink';
@@ -142,6 +167,9 @@ export interface BloomShareRecord {
   message_type: MessageType;
   animation_style: AnimationStyle;
   theme?: BloomTheme | null;
+  arrangement?: BloomArrangement | null;
+  photo_subject?: PhotoSubject | null;
+  pixel_style?: PixelStyle | null;
   recipient_name: string | null;
   sender_name: string | null;
   custom_note: string | null;
@@ -612,3 +640,88 @@ export const ASCII_CORE_WORDS: Record<
     letterFallback: 'Gratitude is the quietest bloom, yet it stays the longest.',
   },
 };
+
+const OCCASION_12: Partial<Record<MessageType, PhraseEntry[]>> = {
+  birthday: [
+    { text: 'Happy Birthday', lang: 'English', english: 'Happy Birthday' },
+    { text: 'जन्मदिन मुबारक', lang: 'Hindi', english: 'Happy Birthday' },
+    { text: 'ଜନ୍ମଦିନ ଶୁଭେଚ୍ଛା', lang: 'Odia', english: 'Happy Birthday' },
+    { text: 'பிறந்தநாள் வாழ்த்துகள்', lang: 'Tamil', english: 'Happy Birthday' },
+    { text: 'শুভ জন্মদিন', lang: 'Bengali', english: 'Happy Birthday' },
+    { text: 'పుట్టినరోజు శుభాకాంక్షలు', lang: 'Telugu', english: 'Happy Birthday' },
+    { text: 'Joyeux anniversaire', lang: 'French', english: 'Happy Birthday' },
+    { text: 'Feliz cumpleaños', lang: 'Spanish', english: 'Happy Birthday' },
+    { text: 'お誕生日おめでとう', lang: 'Japanese', english: 'Happy Birthday' },
+    { text: '생일 축하해', lang: 'Korean', english: 'Happy Birthday' },
+    { text: 'عيد ميلاد سعيد', lang: 'Arabic', english: 'Happy Birthday' },
+    { text: 'Buon compleanno', lang: 'Italian', english: 'Happy Birthday' },
+  ],
+  anniversary: [
+    { text: 'Happy Anniversary', lang: 'English', english: 'Happy Anniversary' },
+    { text: 'सालगिरह मुबारक', lang: 'Hindi', english: 'Happy Anniversary' },
+    { text: 'ବାର୍ଷିକୀ ଶୁଭେଚ୍ଛା', lang: 'Odia', english: 'Happy Anniversary' },
+    { text: 'திருமண நாள் வாழ்த்துகள்', lang: 'Tamil', english: 'Happy Anniversary' },
+    { text: 'শুভ বার্ষিকী', lang: 'Bengali', english: 'Happy Anniversary' },
+    { text: 'వార్షికోత్సవ శుభాకాంక్షలు', lang: 'Telugu', english: 'Happy Anniversary' },
+    { text: 'Joyeux anniversaire', lang: 'French', english: 'Happy Anniversary' },
+    { text: 'Feliz aniversario', lang: 'Spanish', english: 'Happy Anniversary' },
+    { text: '記念日おめでとう', lang: 'Japanese', english: 'Happy Anniversary' },
+    { text: '기념일 축하해', lang: 'Korean', english: 'Happy Anniversary' },
+    { text: 'ذكرى سعيدة', lang: 'Arabic', english: 'Happy Anniversary' },
+    { text: 'Buon anniversario', lang: 'Italian', english: 'Happy Anniversary' },
+  ],
+  congrats: [
+    { text: 'Congratulations', lang: 'English', english: 'Congratulations' },
+    { text: 'बधाई हो', lang: 'Hindi', english: 'Congratulations' },
+    { text: 'ଅଭିନନ୍ଦନ', lang: 'Odia', english: 'Congratulations' },
+    { text: 'வாழ்த்துகள்', lang: 'Tamil', english: 'Congratulations' },
+    { text: 'অভিনন্দন', lang: 'Bengali', english: 'Congratulations' },
+    { text: 'అభినందనలు', lang: 'Telugu', english: 'Congratulations' },
+    { text: 'Félicitations', lang: 'French', english: 'Congratulations' },
+    { text: 'Felicidades', lang: 'Spanish', english: 'Congratulations' },
+    { text: 'おめでとう', lang: 'Japanese', english: 'Congratulations' },
+    { text: '축하해', lang: 'Korean', english: 'Congratulations' },
+    { text: 'مبروك', lang: 'Arabic', english: 'Congratulations' },
+    { text: 'Congratulazioni', lang: 'Italian', english: 'Congratulations' },
+  ],
+  get_well: [
+    { text: 'Get well soon', lang: 'English', english: 'Get well soon' },
+    { text: 'जल्दी ठीक हो जाओ', lang: 'Hindi', english: 'Get well soon' },
+    { text: 'ଶୀଘ୍ର ସୁସ୍ଥ ହୁଅ', lang: 'Odia', english: 'Get well soon' },
+    { text: 'விரைவில் குணமடையவும்', lang: 'Tamil', english: 'Get well soon' },
+    { text: 'তাড়াতাড়ি সুস্থ হও', lang: 'Bengali', english: 'Get well soon' },
+    { text: 'త్వరగా కోలుకో', lang: 'Telugu', english: 'Get well soon' },
+    { text: 'Bon rétablissement', lang: 'French', english: 'Get well soon' },
+    { text: 'Mejórate pronto', lang: 'Spanish', english: 'Get well soon' },
+    { text: 'お大事に', lang: 'Japanese', english: 'Get well soon' },
+    { text: '빨리 나아', lang: 'Korean', english: 'Get well soon' },
+    { text: 'أتمنى لك الشفاء العاجل', lang: 'Arabic', english: 'Get well soon' },
+    { text: 'Guarisci presto', lang: 'Italian', english: 'Get well soon' },
+  ],
+};
+
+/**
+ * Curated 12 clean languages for Message Flower (never cluttered 32-lang wall).
+ * If the sender wrote a custom phrase, it takes center priority.
+ */
+export function getMessageFlowerPhrases(messageType: MessageType, customPhrase?: string | null, customLang?: string | null): PhraseEntry[] {
+  const cleanCustom = customPhrase?.trim();
+  if (messageType === 'custom' && cleanCustom) {
+    return [{ text: cleanCustom, lang: customLang || 'Custom', english: cleanCustom }];
+  }
+  const extra = OCCASION_12[messageType];
+  let list: PhraseEntry[];
+  if (extra) {
+    list = extra;
+  } else {
+    const preset = MESSAGE_PRESETS[messageType]?.phrases ?? MESSAGE_PRESETS.love.phrases;
+    const curated = MESSAGE_FLOWER_LANGS
+      .map((lang) => preset.find((p) => p.lang === lang))
+      .filter((entry): entry is PhraseEntry => Boolean(entry));
+    list = curated.length >= 4 ? curated : preset.slice(0, 12);
+  }
+  if (cleanCustom && !list.some((p) => p.text.toLowerCase() === cleanCustom.toLowerCase())) {
+    return [{ text: cleanCustom, lang: customLang || 'English', english: cleanCustom }, ...list.slice(0, 11)];
+  }
+  return list.slice(0, 12);
+}

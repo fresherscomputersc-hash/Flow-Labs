@@ -1,9 +1,9 @@
 const { isIP } = require('node:net');
 const { BloomError, digest, equal } = require('./bloom-validation');
 
-const SHARE_SUMMARY = 'id,slug,flower_type,recipient_name,opened_at,finished_at,burned_at,revoked_at,expires_at,reveal_at,burn_after_read,created_at,garden_id';
+const SHARE_SUMMARY = 'id,slug,flower_type,arrangement,recipient_name,opened_at,finished_at,burned_at,revoked_at,expires_at,reveal_at,burn_after_read,created_at,garden_id';
 const GARDEN_SUMMARY = 'id,slug,title,recipient_name,reveal_at,expires_at,revoked_at,closed_at,created_at';
-const RECIPIENT_FIELDS = 'id,slug,flower_type,message_type,animation_style,theme,recipient_name,sender_name,custom_note,message_phrase,message_language,audio_preset,reveal_at,expires_at,burn_after_read,created_at';
+const RECIPIENT_FIELDS = 'id,slug,flower_type,message_type,animation_style,theme,arrangement,photo_subject,pixel_style,recipient_name,sender_name,custom_note,message_phrase,message_language,audio_preset,reveal_at,expires_at,burn_after_read,created_at';
 
 const errors = {
   not_found: [404, 'This Bloom could not be found.'],

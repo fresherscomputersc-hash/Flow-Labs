@@ -490,3 +490,178 @@ export function frameSpecimen(camera: THREE.OrthographicCamera, flowerType: Flow
   camera.lookAt(isBranch ? 0.02 : -0.02, centerY, 0.04);
   camera.updateProjectionMatrix();
 }
+
+export type SpecimenArrangement = 'single' | 'bouquet';
+
+interface StemSlot {
+  x: number;
+  y: number;
+  z: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  scale: number;
+  delay: number;
+}
+
+const BOUQUET_LAYOUTS: Record<FlowerType, StemSlot[]> = {
+  rose: [
+    { x: 0.0, y: 0.18, z: 0.08, rx: 0.04, ry: 0.0, rz: 0.0, scale: 1.0, delay: 0.0 },
+    { x: -0.78, y: 0.02, z: 0.25, rx: 0.14, ry: -0.35, rz: 0.28, scale: 0.88, delay: 0.045 },
+    { x: 0.78, y: 0.0, z: 0.2, rx: 0.12, ry: 0.38, rz: -0.27, scale: 0.9, delay: 0.075 },
+    { x: -0.52, y: -0.08, z: -0.56, rx: -0.22, ry: -0.8, rz: 0.22, scale: 0.84, delay: 0.1 },
+    { x: 0.56, y: -0.05, z: -0.52, rx: -0.2, ry: 0.75, rz: -0.24, scale: 0.86, delay: 0.12 },
+    { x: -1.16, y: -0.22, z: -0.18, rx: -0.04, ry: -1.1, rz: 0.42, scale: 0.76, delay: 0.14 },
+    { x: 1.14, y: -0.2, z: -0.12, rx: -0.02, ry: 1.05, rz: -0.4, scale: 0.78, delay: 0.155 },
+  ],
+  sunflower: [
+    { x: 0.0, y: 0.22, z: 0.06, rx: 0.02, ry: 0.0, rz: 0.0, scale: 0.95, delay: 0.0 },
+    { x: -0.96, y: -0.06, z: 0.28, rx: 0.16, ry: -0.32, rz: 0.31, scale: 0.78, delay: 0.05 },
+    { x: 0.94, y: -0.04, z: 0.24, rx: 0.14, ry: 0.3, rz: -0.29, scale: 0.8, delay: 0.08 },
+    { x: -0.58, y: -0.12, z: -0.62, rx: -0.22, ry: -0.7, rz: 0.24, scale: 0.72, delay: 0.11 },
+    { x: 0.62, y: -0.1, z: -0.58, rx: -0.2, ry: 0.65, rz: -0.26, scale: 0.74, delay: 0.135 },
+  ],
+  lotus: [
+    { x: 0.0, y: 0.2, z: 0.06, rx: 0.03, ry: 0.0, rz: 0.0, scale: 0.98, delay: 0.0 },
+    { x: -0.88, y: -0.08, z: 0.24, rx: 0.14, ry: -0.4, rz: 0.27, scale: 0.82, delay: 0.05 },
+    { x: 0.88, y: -0.05, z: 0.22, rx: 0.12, ry: 0.42, rz: -0.26, scale: 0.84, delay: 0.08 },
+    { x: -0.52, y: -0.16, z: -0.55, rx: -0.18, ry: -0.9, rz: 0.2, scale: 0.76, delay: 0.11 },
+    { x: 0.56, y: -0.14, z: -0.52, rx: -0.16, ry: 0.88, rz: -0.22, scale: 0.78, delay: 0.135 },
+  ],
+  sakura: [
+    { x: 0.0, y: 0.0, z: 0.0, rx: 0.0, ry: -0.1, rz: 0.04, scale: 0.95, delay: 0.0 },
+    { x: -0.32, y: -0.12, z: -0.28, rx: 0.06, ry: 0.95, rz: 0.18, scale: 0.82, delay: 0.06 },
+    { x: 0.36, y: -0.08, z: 0.24, rx: -0.05, ry: -1.15, rz: -0.16, scale: 0.78, delay: 0.11 },
+  ],
+};
+
+function buildBouquetWrap(theme: BloomTheme) {
+  const wrapGroup = new THREE.Group();
+  const wrapColor = theme === 'midnight_velvet' ? '#2c1f2f' : theme === 'gold_leaf' ? '#e7d5b2' : theme === 'obsidian_ink' ? '#2c2b2c' : '#e8dcc8';
+  const ribbonColor = theme === 'gold_leaf' ? '#b88b43' : theme === 'aurora' ? '#2f7f78' : theme === 'obsidian_ink' ? '#8c8888' : '#7a3448';
+
+  const paperMat = new THREE.MeshPhysicalMaterial({
+    color: wrapColor,
+    roughness: 0.88,
+    metalness: 0.0,
+    sheen: 0.18,
+    side: THREE.DoubleSide,
+  });
+  const ribbonMat = new THREE.MeshPhysicalMaterial({
+    color: ribbonColor,
+    roughness: 0.42,
+    sheen: 0.55,
+    sheenColor: '#f6d6cf',
+  });
+
+  // Tapered flared linen wrap collar hugging the stems
+  const coneGeo = new THREE.CylinderGeometry(1.18, 0.34, 1.92, 32, 1, true);
+  const cone = new THREE.Mesh(coneGeo, paperMat);
+  cone.position.y = 0.98;
+  cone.castShadow = true;
+  cone.receiveShadow = true;
+
+  // Inner overlapping fold sheet for a boutique hand-wrapped look
+  const innerGeo = new THREE.CylinderGeometry(1.26, 0.38, 1.56, 28, 1, true, Math.PI * 0.15, Math.PI * 1.45);
+  const inner = new THREE.Mesh(innerGeo, paperMat);
+  inner.position.set(0, 1.24, -0.05);
+  inner.rotation.y = 0.25;
+  inner.rotation.x = -0.06;
+
+  // Ribbon band around the waist
+  const bandGeo = new THREE.TorusGeometry(0.41, 0.062, 14, 40);
+  const band = new THREE.Mesh(bandGeo, ribbonMat);
+  band.position.y = 0.78;
+  band.rotation.x = Math.PI / 2;
+
+  // Two soft ribbon bow loops
+  const loopGeo = new THREE.TorusGeometry(0.22, 0.048, 10, 28, Math.PI * 1.65);
+  const leftLoop = new THREE.Mesh(loopGeo, ribbonMat);
+  leftLoop.position.set(-0.18, 0.78, 0.45);
+  leftLoop.rotation.set(0.25, -0.25, 0.5);
+  const rightLoop = new THREE.Mesh(loopGeo, ribbonMat);
+  rightLoop.position.set(0.18, 0.78, 0.45);
+  rightLoop.rotation.set(0.25, 0.25, Math.PI - 0.5);
+
+  // Two trailing ribbon tails
+  const tailGeo = new THREE.PlaneGeometry(0.11, 0.62);
+  const leftTail = new THREE.Mesh(tailGeo, ribbonMat);
+  leftTail.position.set(-0.08, 0.48, 0.46);
+  leftTail.rotation.set(-0.18, 0, 0.2);
+  const rightTail = new THREE.Mesh(tailGeo, ribbonMat);
+  rightTail.position.set(0.09, 0.47, 0.47);
+  rightTail.rotation.set(-0.16, 0, -0.24);
+
+  wrapGroup.add(cone, inner, band, leftLoop, rightLoop, leftTail, rightTail);
+  return {
+    group: wrapGroup,
+    dispose() {
+      [coneGeo, innerGeo, bandGeo, loopGeo, tailGeo].forEach((g) => g.dispose());
+      paperMat.dispose();
+      ribbonMat.dispose();
+    },
+  };
+}
+
+/**
+ * Builds a lush multi-stem 3D bouquet with staggered unfolding and a tied linen wrap.
+ */
+export function buildBouquet(type: FlowerType, theme: BloomTheme) {
+  const root = new THREE.Group();
+  const slots = BOUQUET_LAYOUTS[type];
+  const specimens = slots.map((slot) => {
+    const built = buildSpecimen(type, theme);
+    const holder = new THREE.Group();
+    holder.position.set(slot.x * 0.22, slot.y, slot.z * 0.22);
+    holder.rotation.set(slot.rx, slot.ry, slot.rz, 'YXZ');
+    holder.scale.setScalar(slot.scale);
+    holder.add(built.root);
+    root.add(holder);
+    return { built, holder, slot };
+  });
+
+  const wrap = buildBouquetWrap(theme);
+  wrap.group.position.set(0, -0.08, 0.04);
+  root.add(wrap.group);
+
+  return {
+    root,
+    pose(progress: number) {
+      const p = clampProgress(progress);
+      const wrapIn = ease(0.02, 0.34, p);
+      wrap.group.scale.setScalar(0.86 + wrapIn * 0.14);
+      for (const { built, holder, slot } of specimens) {
+        const localP = clampProgress((p - slot.delay) / Math.max(0.2, 1 - slot.delay));
+        built.pose(localP);
+        const spread = ease(0.18 + slot.delay, 0.62 + slot.delay, p);
+        holder.position.set(slot.x * (0.24 + spread * 0.44), slot.y, slot.z * (0.24 + spread * 0.44));
+        holder.rotation.set(slot.rx * (0.45 + spread * 0.6), slot.ry, slot.rz * (0.45 + spread * 0.6), 'YXZ');
+      }
+    },
+    dispose() {
+      specimens.forEach(({ built }) => built.dispose());
+      wrap.dispose();
+      root.clear();
+    },
+  };
+}
+
+export function getPerspectiveTarget(flowerType: FlowerType, arrangement: SpecimenArrangement) {
+  if (arrangement === 'bouquet') {
+    return {
+      target: new THREE.Vector3(0, flowerType === 'sakura' ? 2.15 : 2.38, 0),
+      distance: flowerType === 'sakura' ? 8.8 : flowerType === 'sunflower' ? 7.8 : 7.2,
+      minDistance: 3.4,
+      maxDistance: 13.5,
+      elevation: 0.36,
+    };
+  }
+  const isBranch = flowerType === 'sakura';
+  return {
+    target: new THREE.Vector3(isBranch ? 0.02 : -0.02, isBranch ? 2.15 : 2.25, 0),
+    distance: isBranch ? 7.4 : flowerType === 'sunflower' ? 6.8 : 6.1,
+    minDistance: 2.8,
+    maxDistance: 12,
+    elevation: isBranch ? 0.25 : 0.42,
+  };
+}

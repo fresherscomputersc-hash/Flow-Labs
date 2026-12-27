@@ -8,3 +8,9 @@
 @media(max-width:860px){.bloom-workbench{grid-template-columns:minmax(0,1fr);max-width:41rem;gap:1.55rem}.bloom-preview{position:relative;top:auto}.bloom-stage{height:clamp(15rem,48svh,29rem)}.bloom-editor-intro h1{font-size:clamp(3.6rem,9vw,5rem)}}
 @media(max-width:450px){.bloom-signature span{display:none}.bloom-mast nav{gap:.45rem}.bloom-mast nav a,.bloom-mast nav button{font-size:.71rem}.bloom-mast nav svg{width:13px}.bloom-stage{height:clamp(14.5rem,44svh,20rem)}.bloom-proof{grid-template-columns:1fr;gap:.5rem}.bloom-two{gap:.38rem}.bloom-editor-actions{align-items:stretch}.bloom-editor-actions button{padding-inline:.53rem;font-size:.73rem}}
 @media(prefers-reduced-motion:reduce){.bloom-studio *{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+.bloom-arrangement-list{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.72rem}
+.bloom-arrangement-list button{display:inline-flex;align-items:center;justify-content:center;gap:.35rem;min-height:36px;padding:.38rem .82rem;border:1px solid var(--rule);border-radius:999px;background:#fcf7ed;color:var(--ink);font-size:.82rem;font-weight:600;transition:background .15s,border-color .15s,color .15s}
+.bloom-arrangement-list button:hover{background:#ebdfd2}
+.bloom-arrangement-list button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fffaf4}
+.bloom-mini-preview{width:100%;max-width:20rem;border-radius:4px;overflow:hidden;border:1px solid var(--rule);background:#0e0b0d;margin-top:.35rem}
+.bloom-privacy-tip{font-size:.76rem;color:var(--subtle);line-height:1.45}
