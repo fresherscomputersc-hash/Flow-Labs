@@ -1,0 +1,47 @@
+.arrangement {
+  position: relative;
+  min-height: clamp(15rem, 49vw, 30rem);
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  background: #fff9eb;
+  isolation: isolate;
+}
+.arrangement::before {
+  position: absolute;
+  inset: clamp(.35rem, 1.1vw, .7rem);
+  content: '';
+  border: 1px solid var(--rule);
+}
+.arrangement::after {
+  position: absolute;
+  inset: auto 17% 13% 17%;
+  height: 1px;
+  content: '';
+  background: var(--rule);
+  transform: rotate(-3deg);
+  z-index: -1;
+}
+.flower {
+  position: absolute;
+  width: clamp(9rem, 54%, 29rem);
+  aspect-ratio: 1;
+  bottom: 10%;
+  transform-origin: 50% 86%;
+}
+.flower:nth-child(1) { left: 14%; transform: rotate(-21deg) scale(.86); }
+.flower:nth-child(2) { left: 43%; transform: rotate(18deg) scale(.9); }
+.flower:nth-child(3) { left: 26%; bottom: 8%; transform: rotate(4deg); }
+.flower:nth-child(4) { left: 33%; bottom: -4%; transform: rotate(-9deg) scale(.62); }
+.flower:nth-child(5) { left: 45%; bottom: -5%; transform: rotate(24deg) scale(.55); }
+.flower:only-child { left: 28%; transform: scale(1.12); }
+
+.index { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.25rem; }
+.index a { min-height: 44px; display: inline-flex; align-items: center; }
+.stems { margin-top: clamp(2rem, 6vw, 5.5rem); }
+.stem { margin-top: clamp(1.5rem, 5vw, 3.5rem); border-top: 1px solid var(--rule); padding-top: clamp(1.5rem, 5vw, 3.5rem); scroll-margin-top: 1.25rem; }
+.stemArt { min-height: 16rem; height: min(54svh, 29rem); }
+
+@media (max-width: 47rem) {
+  .arrangement { min-height: clamp(15rem, 60vw, 26rem); }
+  .stemArt { height: min(42svh, 21rem); }
+}

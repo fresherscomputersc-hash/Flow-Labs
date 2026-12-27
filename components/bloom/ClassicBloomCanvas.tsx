@@ -215,12 +215,7 @@ function compositeWordRoseLayer(
   const dh = sh * scale;
   ctx.drawImage(roseSource, (w - dw) / 2, (h - dh) / 2, dw, dh);
 
-  // Boost luminance slightly so dark burgundy folds stay readable in text
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = 0.35;
-  ctx.drawImage(roseSource, (w - dw) / 2, (h - dh) / 2, dw, dh);
   ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = 1;
 
   return out;
 }
@@ -251,9 +246,12 @@ export default function ClassicBloomCanvas({
   const getAudioEnergyRef = useRef(getAudioEnergy);
   const lastFoleyRef = useRef(false);
   const realPhotoRef = useRef<HTMLImageElement | null>(null);
-  const [hasRealRosePhoto, setHasRealRosePhoto] = useState(false);
+  const captureRef = useRef<(() => void) | null>(null);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const latest = useRef({ customNote, recipientName, onLog, onFoley, onMetrics, onProgressChange });
+  useEffect(() => { latest.current = { customNote, recipientName, onLog, onFoley, onMetrics, onProgressChange }; });
+  useEffect(() => { onCaptureReady?.(() => captureRef.current?.()); }, [onCaptureReady]);
   const [speakingLang, setSpeakingLang] = useState<string | null>(null);
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
 
   useEffect(() => {
     progressRef.current = progress;
@@ -282,15 +280,30 @@ export default function ClassicBloomCanvas({
     onPhaseChange?.(currentPhase);
   }, [currentPhase, onPhaseChange]);
 
+  useEffect(() => {
+    if (!showLanguagesOverlay) setSpeakingLang(null);
+    return () => {
+      if (!utteranceRef.current) return;
+      utteranceRef.current = null;
+      window.speechSynthesis.cancel();
+    };
+  }, [showLanguagesOverlay]);
+
   const handleSpeakPhrase = (entry: PhraseEntry) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
+    if (!('speechSynthesis' in window)) return;
     const utter = new SpeechSynthesisUtterance(entry.text);
+    utteranceRef.current = utter;
+    window.speechSynthesis.cancel();
     utter.lang = LANG_TO_BCP47[entry.lang] ?? 'en-US';
     utter.rate = 0.88;
     setSpeakingLang(entry.lang);
-    utter.onend = () => setSpeakingLang(null);
-    utter.onerror = () => setSpeakingLang(null);
+    const finish = () => {
+      if (utteranceRef.current !== utter) return;
+      utteranceRef.current = null;
+      setSpeakingLang(null);
+    };
+    utter.onend = finish;
+    utter.onerror = finish;
     window.speechSynthesis.speak(utter);
   };
 
@@ -301,21 +314,16 @@ export default function ClassicBloomCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let dirty = true;
+    let active = true;
     let width = container.clientWidth || window.innerWidth;
     let height = container.clientHeight || window.innerHeight;
     let isMobile = width < 768;
     let dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
 
-    let roseSource: HTMLImageElement | HTMLCanvasElement = buildVolumetricRoseMap(
-      Math.max(320, Math.floor(width)),
-      Math.max(420, Math.floor(height))
-    );
-    let wordRoseLayer: HTMLCanvasElement = compositeWordRoseLayer(
-      roseSource,
-      preset.phrases,
-      Math.max(320, Math.floor(width)),
-      Math.max(420, Math.floor(height))
-    );
+    let roseSource: HTMLImageElement | HTMLCanvasElement;
+    let wordRoseLayer: HTMLCanvasElement;
 
     const rebuildLayers = () => {
       width = container.clientWidth || window.innerWidth;
@@ -327,15 +335,11 @@ export default function ClassicBloomCanvas({
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
 
-      if (!realPhotoRef.current) {
-        roseSource = buildVolumetricRoseMap(Math.max(320, Math.floor(width)), Math.max(420, Math.floor(height)));
-      }
-      wordRoseLayer = compositeWordRoseLayer(
-        roseSource,
-        preset.phrases,
-        Math.max(320, Math.floor(width)),
-        Math.max(420, Math.floor(height))
-      );
+      const artWidth = Math.max(1, Math.floor(width));
+      const artHeight = Math.max(1, Math.floor(height));
+      roseSource = realPhotoRef.current ?? buildVolumetricRoseMap(artWidth, artHeight);
+      wordRoseLayer = compositeWordRoseLayer(roseSource, preset.phrases, artWidth, artHeight);
+      dirty = true;
     };
     rebuildLayers();
 
@@ -343,45 +347,23 @@ export default function ClassicBloomCanvas({
     const tryLoad = (src: string, fallback?: () => void) => {
       const img = new Image();
       img.onload = () => {
+        if (!active) return;
         realPhotoRef.current = img;
-        roseSource = img;
-        setHasRealRosePhoto(true);
-        wordRoseLayer = compositeWordRoseLayer(
-          img,
-          preset.phrases,
-          Math.max(320, Math.floor(width)),
-          Math.max(420, Math.floor(height))
-        );
-        onLog?.(`classic: loaded real photo ${src} (${preset.phrases.length} langs masked)`);
+        rebuildLayers();
+        latest.current.onLog?.(`classic: loaded real photo ${src} (${preset.phrases.length} langs masked)`);
       };
-      img.onerror = () => fallback?.();
+      img.onerror = () => { if (active) fallback?.(); };
       img.src = src;
     };
     tryLoad('/bloom/classic-rose.jpg', () => tryLoad('/bloom/classic-rose.png'));
 
-    window.addEventListener('resize', rebuildLayers);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(rebuildLayers) : null;
+    observer?.observe(container);
+    if (!observer) window.addEventListener('resize', rebuildLayers);
+    const onMotionChange = () => { dirty = true; };
+    motion.addEventListener('change', onMotionChange);
 
-    const pointer = { nx: 0, ny: 0 };
-    const handlePointerMove = (e: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-      const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-      pointer.nx = nx;
-      pointer.ny = ny;
-      setTilt({ rx: -ny * 6, ry: nx * 7 });
-    };
-    const handleOrientation = (e: DeviceOrientationEvent) => {
-      if (e.gamma == null || e.beta == null) return;
-      const nx = Math.max(-1, Math.min(1, e.gamma / 28));
-      const ny = Math.max(-1, Math.min(1, (e.beta - 45) / 28));
-      pointer.nx = nx;
-      pointer.ny = ny;
-      setTilt({ rx: -ny * 5, ry: nx * 6 });
-    };
-    canvas.addEventListener('pointermove', handlePointerMove, { passive: true });
-    window.addEventListener('deviceorientation', handleOrientation, { passive: true });
-
-    const fallingPetals = Array.from({ length: isMobile ? 10 : 18 }, (_, i) => ({
+    const fallingPetals = Array.from({ length: isMobile ? 4 : 7 }, (_, i) => ({
       xFrac: hash1(i * 1.9),
       speed: 22 + hash1(i * 3.7) * 26,
       drift: 16 + hash1(i * 5.3) * 20,
@@ -389,20 +371,21 @@ export default function ClassicBloomCanvas({
       phase: hash1(i * 9.3) * Math.PI * 2,
     }));
 
-    const bokehDots = Array.from({ length: isMobile ? 16 : 28 }, (_, i) => ({
+    const bokehDots = Array.from({ length: isMobile ? 5 : 9 }, (_, i) => ({
       xFrac: hash1(i * 4.1 + 99),
       yFrac: hash1(i * 6.3 + 42),
       r: 1.5 + hash1(i * 2.9) * 3.0,
       phase: hash1(i * 8.1) * Math.PI * 2,
     }));
 
-    const drawFrame = (timeSec: number, p: number) => {
-      const energy = getAudioEnergyRef.current?.() ?? 0;
-      const breath = 1 + Math.sin(timeSec * 1.1) * 0.012 + energy * 0.025;
+    const drawFrame = (nowSec: number, p: number) => {
+      const timeSec = motion.matches ? 0 : nowSec;
+      const energy = motion.matches ? 0 : (getAudioEnergyRef.current?.() ?? 0);
+      const breath = 1 + Math.sin(timeSec * 0.9) * 0.007 + energy * 0.012;
 
       if (p >= 0.35 && !lastFoleyRef.current) {
         lastFoleyRef.current = true;
-        onFoley?.('bloom_shimmer');
+        latest.current.onFoley?.('bloom_shimmer');
       } else if (p < 0.08) {
         lastFoleyRef.current = false;
       }
@@ -427,7 +410,7 @@ export default function ClassicBloomCanvas({
 
       // Ambient warm halo
       const halo = ctx.createRadialGradient(width / 2, height * 0.4, 15, width / 2, height * 0.4, Math.min(width, height) * 0.55);
-      halo.addColorStop(0, `rgba(244, 63, 94, ${0.18 + energy * 0.14})`);
+      halo.addColorStop(0, `rgba(190, 87, 110, ${0.08 + energy * 0.06})`);
       halo.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = halo;
       ctx.fillRect(0, 0, width, height);
@@ -444,11 +427,11 @@ export default function ClassicBloomCanvas({
       }
 
       // Draw optional real macro rose photograph softly UNDER the multilingual text mask
-      const revealU = smoothstep(0.0, 0.42, p);
-      const photoBlendU = smoothstep(0.55, 0.95, p) * (realPhotoRef.current ? 0.52 : 0.08);
+      const revealU = 0.44 + 0.56 * smoothstep(0.0, 0.42, p);
+      const photoBlendU = 0.2 + smoothstep(0.35, 0.85, p) * (realPhotoRef.current ? 0.37 : 0.12);
 
       ctx.save();
-      ctx.translate(width / 2 + pointer.nx * 10, height / 2 + pointer.ny * 8);
+      ctx.translate(width / 2, height / 2);
       ctx.scale(breath * (0.94 + 0.06 * revealU), breath * (0.94 + 0.06 * revealU));
       ctx.translate(-width / 2, -height / 2);
 
@@ -469,24 +452,13 @@ export default function ClassicBloomCanvas({
       ctx.rect(0, clipTop, width, height - clipTop);
       ctx.clip();
 
-      ctx.globalAlpha = 0.96;
+      ctx.globalAlpha = 0.88;
       ctx.drawImage(wordRoseLayer, 0, 0, width, height);
-
-      // Diagonal luminous light shimmer across the multilingual rose
-      const sweepPos = ((timeSec * 0.28) % 1.6) - 0.3;
-      const gx = width * sweepPos;
-      const shimmer = ctx.createLinearGradient(gx - 120, 0, gx + 120, height);
-      shimmer.addColorStop(0, 'rgba(255,241,242,0)');
-      shimmer.addColorStop(0.5, 'rgba(255,241,242,0.12)');
-      shimmer.addColorStop(1, 'rgba(255,241,242,0)');
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = shimmer;
-      ctx.fillRect(0, 0, width, height);
       ctx.restore();
       ctx.restore();
 
       // Gentle falling petals
-      if (p > 0.22) {
+      if (p > 0.22 && !motion.matches) {
         const petalFade = smoothstep(0.22, 0.48, p);
         for (const fp of fallingPetals) {
           const fy = ((timeSec * fp.speed + fp.phase * 140) % (height + 80)) - 40;
@@ -509,8 +481,7 @@ export default function ClassicBloomCanvas({
       ctx.restore();
     };
 
-    if (onCaptureReady) {
-      onCaptureReady(() => {
+    captureRef.current = () => {
         drawFrame(performance.now() / 1000, progressRef.current);
         const out = document.createElement('canvas');
         out.width = 1080;
@@ -519,21 +490,22 @@ export default function ClassicBloomCanvas({
         if (!octx) return;
         octx.fillStyle = '#050406';
         octx.fillRect(0, 0, out.width, out.height);
-        const scale = Math.max(out.width / canvas.width, out.height / canvas.height);
+        const scale = Math.min(1040 / canvas.width, 1320 / canvas.height);
         const dw = canvas.width * scale;
         const dh = canvas.height * scale;
-        octx.drawImage(canvas, (out.width - dw) / 2, (out.height - dh) / 2, dw, dh);
+        octx.drawImage(canvas, (out.width - dw) / 2, 805 - dh / 2, dw, dh);
         octx.textAlign = 'center';
-        if (recipientName) {
-          octx.font = '500 28px "JetBrains Mono", monospace';
-          octx.fillStyle = 'rgba(255,255,255,0.68)';
-          octx.fillText(`FOR ${recipientName.toUpperCase()}`, 540, 1520);
+        const { recipientName: to, customNote: note } = latest.current;
+        if (to) {
+          octx.font = '500 28px Georgia, serif';
+          octx.fillStyle = '#eed8bb';
+          octx.fillText(`For ${to}`, 540, 1520, 890);
         }
-        const quote = customNote?.trim() || coreWords.letterFallback;
+        const quote = note?.trim() || coreWords.letterFallback;
         octx.font = 'italic 400 46px "Playfair Display", Georgia, serif';
         octx.fillStyle = 'rgba(255,255,255,0.96)';
         const lines = wrapLines(octx, `“${quote}”`, 860);
-        lines.slice(0, 3).forEach((ln, idx) => octx.fillText(ln, 540, 1600 + idx * 60));
+        lines.slice(0, 3).forEach((ln, idx) => octx.fillText(`${ln}${idx === 2 && lines.length > 3 ? '…' : ''}`, 540, 1600 + idx * 60, 890));
         octx.font = '500 22px "JetBrains Mono", monospace';
         octx.fillStyle = 'rgba(255,255,255,0.4)';
         octx.fillText('THEFLOWLABS.ONLINE', 540, 1850);
@@ -541,34 +513,37 @@ export default function ClassicBloomCanvas({
         a.download = 'bloom-word-rose.png';
         a.href = out.toDataURL('image/png');
         a.click();
-      });
-    }
+    };
 
     let rafId = 0;
     let last = performance.now();
     let lastUiSync = 0;
     let fpsFrames = 0;
     let fpsLast = last;
+    let drawnProgress = -1;
 
     const loop = (now: number) => {
       rafId = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
 
-      if (isPlayingRef.current) {
-        const next = Math.min(1, progressRef.current + dt / 20);
+      if (isPlayingRef.current && progressRef.current < 1) {
+        const next = Math.min(1, progressRef.current + dt / (motion.matches ? 5 : 20));
         progressRef.current = next;
         if (now - lastUiSync > 66 || next >= 1) {
           lastUiSync = now;
-          onProgressChange?.(next);
+          latest.current.onProgressChange?.(next);
         }
       }
 
-      drawFrame(now / 1000, progressRef.current);
-
-      fpsFrames++;
+      if (dirty || drawnProgress !== progressRef.current || (isPlayingRef.current && !motion.matches)) {
+        dirty = false;
+        drawnProgress = progressRef.current;
+        drawFrame(now / 1000, drawnProgress);
+        fpsFrames++;
+      }
       if (now - fpsLast >= 1000) {
-        onMetrics?.({ fps: fpsFrames, particles: preset.phrases.length, cols: 0, rows: 0 });
+        latest.current.onMetrics?.({ fps: fpsFrames, particles: preset.phrases.length, cols: 0, rows: 0 });
         fpsFrames = 0;
         fpsLast = now;
       }
@@ -577,10 +552,11 @@ export default function ClassicBloomCanvas({
     rafId = requestAnimationFrame(loop);
 
     return () => {
+      active = false;
       cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', rebuildLayers);
-      window.removeEventListener('deviceorientation', handleOrientation);
-      canvas.removeEventListener('pointermove', handlePointerMove);
+      observer?.disconnect();
+      if (!observer) window.removeEventListener('resize', rebuildLayers);
+      motion.removeEventListener('change', onMotionChange);
     };
   }, [coreWords.letterFallback, customNote, onCaptureReady, onFoley, onLog, onMetrics, onProgressChange, preset.phrases, recipientName]);
 
@@ -591,19 +567,8 @@ export default function ClassicBloomCanvas({
     <div
       ref={containerRef}
       className={`relative w-full h-full overflow-hidden bg-[#050406] ${className}`}
-      style={{ perspective: '1000px', touchAction: 'none' }}
     >
-      <div
-        className="w-full h-full transition-transform duration-150 ease-out"
-        style={{ transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)` }}
-      >
-        <canvas ref={canvasRef} className="block w-full h-full" />
-      </div>
-
-      {/* Subtle hint only when custom studio photo isn't yet dropped into /public/bloom/ */}
-      {!hasRealRosePhoto && (
-        <div className="pointer-events-none hidden" aria-hidden="true" />
-      )}
+      <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="A rose formed from words in many languages" />
 
       {/* Always-readable Foreground Name Badge (frame 1!) */}
       {(recipientName || senderName) && (

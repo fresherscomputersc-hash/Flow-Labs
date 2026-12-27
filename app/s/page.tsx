@@ -1,549 +1,358 @@
 'use client';
 
-import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Camera, Flame, Languages, Lock, RotateCcw, Send, Sparkles, Volume2, VolumeX } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
-import { BloomAudioEngine } from '@/lib/bloom-audio';
-import AsciiBloomCanvas, { type FoleyEvent } from '@/components/bloom/AsciiBloomCanvas';
-import ClassicBloomCanvas from '@/components/bloom/ClassicBloomCanvas';
-import { isClassicStyle, normalizeToAsciiMode, type BloomShareRecord } from '@/lib/bloom-data';
+import { Flame, MailOpen } from 'lucide-react';
+import RecipientArtwork from '@/components/bloom/RecipientArtwork';
+import { RecipientLetter } from '@/components/bloom/RecipientLetter';
+import { RecipientReaction } from '@/components/bloom/RecipientReaction';
+import {
+  bloomAction, postBloom, RecipientCountdown, RecipientDate, RecipientLayout, RecipientState,
+  resolveBloomSlug, useAtBoundary, useReducedMotion,
+} from '@/components/bloom/RecipientStationery';
+import styles from '@/components/bloom/RecipientStationery.module.css';
+import type { BloomShareRecord } from '@/lib/bloom-data';
 
-const REACTION_EMOJIS = ['❤️', '✨', '🥹', '🌸'] as const;
+type Gate = {
+  state: 'ready' | 'locked' | 'scheduled' | 'expired' | 'unavailable' | 'burned' | 'not_found' | 'loading' | 'error';
+  reveal_at?: string | null;
+  expires_at?: string | null;
+  pin_hint?: string | null;
+};
+type Preview = { record: BloomShareRecord; previewPin?: string };
+type OpenedBloom = { record: BloomShareRecord; access_token: string };
 
-function formatCountdown(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const d = Math.floor(total / 86400);
-  const h = Math.floor((total % 86400) / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return d > 0 ? `${d}d : ${pad(h)}h : ${pad(m)}m : ${pad(s)}s` : `${pad(h)} : ${pad(m)} : ${pad(s)}`;
+function previewGate(draft: Preview): Gate {
+  const { record, previewPin } = draft;
+  const now = Date.now();
+  if (record.burned_at) return { state: 'burned' };
+  if (record.expires_at && Date.parse(record.expires_at) <= now) return { state: 'expired' };
+  if (record.reveal_at && Date.parse(record.reveal_at) > now) return { state: 'scheduled', reveal_at: record.reveal_at, expires_at: record.expires_at };
+  return { state: previewPin ? 'locked' : 'ready', pin_hint: record.pin_hint, expires_at: record.expires_at };
 }
 
-function RecipientExperienceInner() {
-  const searchParams = useSearchParams();
-  const [slug, setSlug] = useState<string | null>(null);
-  const [record, setRecord] = useState<BloomShareRecord | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
-  const [expired, setExpired] = useState(false);
+function loadPreview(): Preview | null {
+  try {
+    const raw = sessionStorage.getItem('bloom:preview');
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as Preview;
+    return draft.record?.flower_type && draft.record.message_type && draft.record.animation_style ? draft : null;
+  } catch {
+    return null;
+  }
+}
 
-  const [isLocked, setIsLocked] = useState(false);
-  const [pinHint, setPinHint] = useState<string | null>(null);
-  const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState<string | null>(null);
-  const [unlocking, setUnlocking] = useState(false);
-  const [countdownMs, setCountdownMs] = useState(0);
-
-  const [opened, setOpened] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(false);
+function RecipientBloom({ opened, preview, finish, onClosed, onInvalid, onRefresh }: {
+  opened: OpenedBloom;
+  preview: boolean;
+  finish: () => Promise<void>;
+  onClosed: () => void;
+  onInvalid: () => void;
+  onRefresh: () => Promise<void>;
+}) {
+  const { record, access_token } = opened;
+  const reduced = useReducedMotion();
+  const [still, setStill] = useState(false);
+  const [playing, setPlaying] = useState(true);
   const [progress, setProgress] = useState(0);
-  const [isMuted, setIsMuted] = useState(false);
-  const [burned, setBurned] = useState(false);
-  const [languagesOpen, setLanguagesOpen] = useState(false);
+  const [finishState, setFinishState] = useState<'idle' | 'saving' | 'finished' | 'error'>('idle');
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const finishPending = useRef(false);
+  const autoFinishTried = useRef(false);
+  const calm = reduced || still;
 
-  const [selectedEmoji, setSelectedEmoji] = useState<string>('❤️');
-  const [replyNote, setReplyNote] = useState('');
-  const [reactionSent, setReactionSent] = useState(false);
-  const [sendingReaction, setSendingReaction] = useState(false);
+  useEffect(() => { titleRef.current?.focus({ preventScroll: true }); }, []);
+  useAtBoundary(record.expires_at, onInvalid);
 
-  const audioRef = useRef<BloomAudioEngine | null>(null);
-  const captureFnRef = useRef<(() => void) | null>(null);
-  const burnTriggeredRef = useRef(false);
-
-  useEffect(() => {
-    const pathPart = window.location.pathname.split('/s/')[1]?.split('/')[0]?.trim();
-    const querySlug = searchParams.get('slug')?.trim();
-    const resolved = pathPart || querySlug || null;
-    setSlug(resolved);
-
-    if (!resolved) {
-      setNotFound(true);
-      setLoading(false);
-      return;
-    }
-
-    let active = true;
-    void (async () => {
-      const { data, error } = await supabase
-        .from('bloom_shares')
-        .select('*')
-        .eq('slug', resolved)
-        .maybeSingle();
-
-      if (!active) return;
-      if (error || !data) {
-        setNotFound(true);
-      } else {
-        const row = data as BloomShareRecord;
-        if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) {
-          setExpired(true);
-        } else if (row.pin_hash) {
-          setIsLocked(true);
-          setPinHint(row.pin_hint ?? null);
-          setRecord({
-            ...row,
-            photo_url: null,
-            photo_url_2: null,
-            custom_note: null,
-            audio_url: null,
-            voice_note_url: null,
-            pin_hash: null,
-          });
-        } else {
-          setRecord(row);
-          if (row.reveal_at) {
-            setCountdownMs(Math.max(0, new Date(row.reveal_at).getTime() - Date.now()));
-          }
-          document.title = row.recipient_name
-            ? `A Bloom for ${row.recipient_name} — The Flow Labs`
-            : 'A Bloom for You — The Flow Labs';
-        }
-      }
-      setLoading(false);
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [searchParams]);
-
-  useEffect(() => {
-    if (countdownMs <= 0) return;
-    const id = window.setInterval(() => {
-      setCountdownMs((prev) => Math.max(0, prev - 1000));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [countdownMs]);
-
-  useEffect(() => {
-    audioRef.current = new BloomAudioEngine();
-    return () => {
-      audioRef.current?.stop();
-    };
+  const updateProgress = useCallback((value: number) => {
+    setProgress(value);
+    if (value >= 1) setPlaying(false);
   }, []);
 
-  useEffect(() => {
-    if (progress >= 1 && isPlaying) {
-      setIsPlaying(false);
-    }
-  }, [progress, isPlaying]);
-
-  useEffect(() => {
-    if (!record?.burn_after_read || !slug || progress < 0.96 || burnTriggeredRef.current) return;
-    const triggerBurn = () => {
-      if (burnTriggeredRef.current) return;
-      burnTriggeredRef.current = true;
-      const payload = JSON.stringify({ slug });
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon('/api/bloom-burn', new Blob([payload], { type: 'application/json' }));
-      }
-    };
-    window.addEventListener('pagehide', triggerBurn);
-    return () => window.removeEventListener('pagehide', triggerBurn);
-  }, [record?.burn_after_read, slug, progress]);
-
-  const handleUnlock = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!slug || !pinInput.trim()) return;
-    setUnlocking(true);
-    setPinError(null);
+  const finishReading = useCallback(async () => {
+    if (finishPending.current || finishState === 'finished') return;
+    finishPending.current = true;
+    setFinishState('saving');
     try {
-      const resp = await fetch('/api/bloom-unlock', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug, pin: pinInput.trim() }),
-      });
-      const json = await resp.json();
-      if (!resp.ok) throw new Error(json.error || 'Incorrect PIN');
-      const unlocked = json.record as BloomShareRecord;
-      setRecord(unlocked);
-      setIsLocked(false);
-      if (unlocked.reveal_at) {
-        setCountdownMs(Math.max(0, new Date(unlocked.reveal_at).getTime() - Date.now()));
-      }
-    } catch (err) {
-      setPinError(err instanceof Error ? err.message : 'Unable to unlock');
+      await finish();
+      setFinishState('finished');
+      if (record.burn_after_read) onClosed();
+    } catch {
+      setFinishState('error');
     } finally {
-      setUnlocking(false);
+      finishPending.current = false;
     }
-  };
+  }, [finish, finishState, onClosed, record.burn_after_read]);
 
-  const handleOpen = () => {
-    if (!record) return;
-    setOpened(true);
-    setProgress(0);
-    setIsPlaying(true);
-
-    const engine = audioRef.current;
-    if (engine) {
-      if (record.audio_url) {
-        engine.startCustomUrl(record.audio_url);
-      } else if (record.audio_preset) {
-        engine.startPreset(record.audio_preset);
-      } else {
-        engine.startPreset('velvet_pad');
-      }
-      if (record.voice_note_url) {
-        window.setTimeout(() => {
-          engine.playVoiceNote(record.voice_note_url!);
-        }, 700);
-      }
+  useEffect(() => {
+    if (progress >= 1 && !calm && !record.burn_after_read && !autoFinishTried.current) {
+      autoFinishTried.current = true;
+      void finishReading();
     }
-  };
+  }, [calm, finishReading, progress, record.burn_after_read]);
 
-  const handleToggleMute = () => {
-    const next = !isMuted;
-    setIsMuted(next);
-    audioRef.current?.setMuted(next);
-  };
-
-  const handleBurnNow = async () => {
-    if (!slug) return;
-    burnTriggeredRef.current = true;
-    await fetch('/api/bloom-burn', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ slug }),
-    }).catch(() => {});
-    audioRef.current?.stop();
-    setBurned(true);
-  };
-
-  const handleSendReaction = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!slug || reactionSent) return;
-    setSendingReaction(true);
-    try {
-      const resp = await fetch('/api/bloom-react', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          slug,
-          emoji: selectedEmoji,
-          replyNote: replyNote.trim() || null,
-        }),
-      });
-      if (resp.ok) setReactionSent(true);
-    } finally {
-      setSendingReaction(false);
-    }
-  };
-
-  const getAudioEnergy = useCallback(() => audioRef.current?.getEnergy() ?? 0, []);
-  const handleCaptureReady = useCallback((fn: () => void) => {
-    captureFnRef.current = fn;
-  }, []);
-  const handleFoley = useCallback((event: FoleyEvent) => {
-    const engine = audioRef.current;
-    if (!engine) return;
-    if (event === 'paper_rustle') engine.playPaperRustle();
-    else if (event === 'seal_shatter') engine.playSealShatter();
-    else if (event === 'bloom_shimmer') engine.playBloomShimmer();
-  }, []);
-
-  if (loading) {
-    return (
-      <div className="h-[100dvh] w-full bg-[#0A0A0A] flex items-center justify-center">
-        <div className="text-xs font-mono uppercase tracking-[0.25em] text-white/40 animate-pulse">
-          Loading Bloom...
-        </div>
-      </div>
-    );
+  async function sendReaction(emoji: string, replyNote: string | null) {
+    if (preview) return;
+    const response = await postBloom('react', { slug: record.slug, access_token, emoji, replyNote });
+    if (!response.ok) throw new Error('Reaction not sent');
   }
-
-  if (burned) {
-    return (
-      <div className="h-[100dvh] w-full bg-[#0A0A0A] text-white flex flex-col items-center justify-center px-6 text-center">
-        <Flame className="w-6 h-6 text-amber-400/80 mb-4" />
-        <h1 className="text-2xl sm:text-3xl text-white/90 italic mb-2" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
-          This bloom has returned to dust
-        </h1>
-        <p className="text-sm text-white/50 max-w-sm">
-          It was crafted as a one-time moment and has now been permanently removed.
-        </p>
-      </div>
-    );
-  }
-
-  if (expired) {
-    return (
-      <div className="h-[100dvh] w-full bg-[#0A0A0A] text-white flex flex-col items-center justify-center px-6 text-center">
-        <p className="text-xs font-mono uppercase tracking-[0.25em] text-white/40 mb-3">Expired</p>
-        <h1 className="text-2xl sm:text-3xl text-white/90 italic mb-2" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
-          This bloom has faded
-        </h1>
-        <p className="text-sm text-white/50 max-w-sm mb-8">
-          Its scheduled lifetime has ended and its media has been cleared.
-        </p>
-        <a href="https://theflowlabs.online" className="text-xs font-mono text-white/55 hover:text-white transition">
-          theflowlabs.online
-        </a>
-      </div>
-    );
-  }
-
-  if (notFound || !record || !slug) {
-    return (
-      <div className="h-[100dvh] w-full bg-[#0A0A0A] text-white flex flex-col items-center justify-center px-6 text-center">
-        <p className="text-xs font-mono uppercase tracking-[0.25em] text-white/40 mb-3">404 · Not Found</p>
-        <h1 className="text-xl sm:text-2xl font-medium text-white/90 mb-2">This bloom could not be found</h1>
-        <p className="text-sm text-white/50 max-w-sm mb-8">The link may have expired or been mistyped.</p>
-        <a href="https://theflowlabs.online" className="text-xs font-mono text-white/55 hover:text-white transition">
-          theflowlabs.online
-        </a>
-      </div>
-    );
-  }
-
-  if (isLocked) {
-    return (
-      <div className="h-[100dvh] w-full bg-[#050507] text-white flex flex-col items-center justify-center px-6 text-center">
-        <div className="w-12 h-12 rounded-full border border-white/15 bg-white/[0.04] flex items-center justify-center mb-6">
-          <Lock className="w-5 h-5 text-rose-300" />
-        </div>
-        <h1 className="text-2xl sm:text-3xl text-white/95 italic mb-2" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
-          This bloom is locked
-        </h1>
-        {pinHint && <p className="text-xs font-mono text-white/55 mb-6">Hint: {pinHint}</p>}
-        <form onSubmit={(e) => void handleUnlock(e)} className="w-full max-w-xs space-y-3">
-          <input
-            type="password"
-            placeholder="Enter secret PIN or date"
-            value={pinInput}
-            onChange={(e) => setPinInput(e.target.value)}
-            className="w-full text-center tracking-[0.25em] rounded-xl border border-white/15 bg-white/[0.04] px-4 py-3 text-base sm:text-sm text-white placeholder:tracking-normal placeholder:text-white/35 focus:outline-none focus:border-white/40"
-          />
-          {pinError && <p className="text-xs text-rose-300">{pinError}</p>}
-          <button
-            type="submit"
-            disabled={unlocking}
-            className="w-full rounded-xl bg-white text-[#050507] font-semibold text-xs py-3 hover:bg-white/90 disabled:opacity-50 transition"
-          >
-            {unlocking ? 'Unlocking...' : 'Unlock Bloom'}
-          </button>
-        </form>
-      </div>
-    );
-  }
-
-  if (countdownMs > 0) {
-    return (
-      <div className="h-[100dvh] w-full bg-[#050507] text-white flex flex-col items-center justify-center px-6 text-center">
-        <Sparkles className="w-6 h-6 text-rose-300 animate-pulse mb-6" />
-        <p className="text-xs font-mono uppercase tracking-[0.25em] text-white/45 mb-2">Time-Capsule Bloom</p>
-        <h1 className="text-2xl sm:text-3xl text-white/95 italic mb-6" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
-          {record.recipient_name ? `Waiting to open for ${record.recipient_name}` : 'Waiting for the right moment'}
-        </h1>
-        <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-6 py-4 font-mono text-xl sm:text-3xl tracking-widest text-white">
-          {formatCountdown(countdownMs)}
-        </div>
-      </div>
-    );
-  }
-
-  const resolvedMode = normalizeToAsciiMode(record.animation_style);
 
   return (
-    <div className="relative h-[100dvh] w-full overflow-hidden bg-[#050507] text-white">
-      {isClassicStyle(record.animation_style) ? (
-        <ClassicBloomCanvas
-          messageType={record.message_type}
-          photoUrl={record.photo_url}
-          recipientName={record.recipient_name}
-          senderName={record.sender_name}
-          customNote={record.custom_note}
-          progress={progress}
-          isPlaying={isPlaying}
-          getAudioEnergy={getAudioEnergy}
-          onCaptureReady={handleCaptureReady}
-          onFoley={handleFoley}
-          onProgressChange={setProgress}
-          showLanguagesOverlay={languagesOpen}
-          onCloseLanguagesOverlay={() => setLanguagesOpen(false)}
-        />
-      ) : (
-        <AsciiBloomCanvas
-          mode={resolvedMode}
-          messageType={record.message_type}
-          theme="default"
-          photoUrl={record.photo_url}
-          recipientName={record.recipient_name}
-          senderName={record.sender_name}
-          customNote={record.custom_note}
-          progress={progress}
-          isPlaying={isPlaying}
-          getAudioEnergy={getAudioEnergy}
-          onCaptureReady={handleCaptureReady}
-          onFoley={handleFoley}
-          onProgressChange={setProgress}
-          showLanguagesOverlay={languagesOpen}
-          onCloseLanguagesOverlay={() => setLanguagesOpen(false)}
-        />
-      )}
-
-      {/* Atmospheric Tap-to-Open Gate */}
-      {!opened && (
-        <button
-          onClick={handleOpen}
-          className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#050507]/82 backdrop-blur-md px-6 text-center cursor-pointer transition hover:bg-[#050507]/72"
-        >
-          <div className="w-12 h-12 rounded-full border border-white/15 bg-white/[0.04] flex items-center justify-center mb-6 shadow-2xl">
-            <Sparkles className="w-5 h-5 text-rose-300 animate-pulse" />
-          </div>
-          {record.recipient_name && (
-            <p className="text-2xl sm:text-4xl text-white/95 italic mb-2" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
-              For {record.recipient_name}
-            </p>
-          )}
-          {record.sender_name && (
-            <p className="text-xs font-mono uppercase tracking-[0.22em] text-white/55 mb-8">
-              From {record.sender_name}
-            </p>
-          )}
-          {!record.recipient_name && !record.sender_name && (
-            <p className="text-2xl sm:text-3xl text-white/95 italic mb-8" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
-              A bloom crafted for you
-            </p>
-          )}
-          {record.burn_after_read && (
-            <p className="mb-4 text-[11px] font-mono text-amber-300/80 flex items-center gap-1.5">
-              <Flame className="w-3.5 h-3.5" />
-              One-time bloom · disappears after viewing
-            </p>
-          )}
-          <span className="rounded-full border border-white/20 bg-white/[0.06] px-6 py-2.5 text-xs font-mono uppercase tracking-[0.2em] text-white/90">
-            Tap anywhere to begin
-          </span>
-        </button>
-      )}
-
-      {/* Minimal Recipient Controls (Zero Editor UI) */}
-      {opened && (
-        <>
-          <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 sm:top-4 sm:right-4 z-20 flex items-center gap-2">
-            <button
-              onClick={() => setLanguagesOpen((v) => !v)}
-              aria-label="Listen in 32 languages"
-              title="Tap to listen (32 Languages)"
-              className={`p-2.5 rounded-full border backdrop-blur-md transition ${
-                languagesOpen
-                  ? 'border-white/50 bg-white text-[#050507]'
-                  : 'border-white/10 bg-[#0c0c10]/70 text-white/80 hover:text-white'
-              }`}
-            >
-              <Languages className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => captureFnRef.current?.()}
-              aria-label="Save as wallpaper"
-              title="Save 1080×1920 wallpaper"
-              className="p-2.5 rounded-full border border-white/10 bg-[#0c0c10]/70 backdrop-blur-md text-white/80 hover:text-white transition"
-            >
-              <Camera className="w-4 h-4" />
-            </button>
-            <button
-              onClick={handleToggleMute}
-              aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
-              className="p-2.5 rounded-full border border-white/10 bg-[#0c0c10]/70 backdrop-blur-md text-white/80 hover:text-white transition"
-            >
-              {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
-            <button
-              onClick={() => {
-                setProgress(0);
-                setIsPlaying(true);
-              }}
-              aria-label="Replay bloom"
-              className="p-2.5 rounded-full border border-white/10 bg-[#0c0c10]/70 backdrop-blur-md text-white/80 hover:text-white transition"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
-            {record.burn_after_read && progress >= 0.92 && (
-              <button
-                onClick={() => void handleBurnNow()}
-                title="Close & burn bloom"
-                className="p-2.5 rounded-full border border-amber-400/30 bg-amber-500/15 backdrop-blur-md text-amber-200 hover:bg-amber-500/25 transition"
-              >
-                <Flame className="w-4 h-4" />
+    <div className={styles.spread}>
+      <RecipientArtwork
+        record={record}
+        preview={preview}
+        opened
+        still={calm}
+        playing={playing}
+        progress={progress}
+        onProgress={updateProgress}
+        onPlayback={() => {
+          if (progress >= 1) setProgress(0);
+          setPlaying(!playing);
+        }}
+        onStill={() => { setStill(true); setPlaying(false); }}
+      />
+      <div className={styles.sheet}>
+        <h1 ref={titleRef} tabIndex={-1} className={styles.heading} dir="auto">{record.recipient_name ? `For ${record.recipient_name}` : 'A bloom for you'}</h1>
+        {record.burn_after_read && <p className={styles.notice}><Flame size={16} aria-hidden="true" /> This bloom can only be opened once. Keep this tab open until you’re done.</p>}
+        <RecipientLetter record={record} preview={preview} reloadMedia={onRefresh} />
+        <RecipientReaction onSend={sendReaction} preview={preview} />
+        <section className={`${styles.section} ${styles.form}`}>
+          {finishState === 'finished' ? <p role="status" className={styles.copy}>{preview ? 'Preview complete. No one was notified.' : 'Bloom finished. You can stay and read it again.'}</p> : (
+            <>
+              {record.burn_after_read && <p className={styles.copy}>When you’re done, close the bloom. You won’t be able to open it again.</p>}
+              <button type="button" className={styles.button} disabled={finishState === 'saving'} onClick={() => void finishReading()}>
+                {finishState === 'saving' ? 'Finishing…' : record.burn_after_read ? 'Finish and close bloom' : 'Finish reading'}
               </button>
-            )}
-          </div>
-
-          {progress >= 0.94 && (
-            <div className="absolute bottom-[max(3.25rem,calc(env(safe-area-inset-bottom)+2.5rem))] left-1/2 -translate-x-1/2 z-20 w-[min(92vw,360px)]">
-              {reactionSent ? (
-                <div className="rounded-full border border-emerald-400/30 bg-[#0c0c10]/80 backdrop-blur-md px-4 py-2 text-center text-xs font-mono text-emerald-300">
-                  Spark sent back {selectedEmoji}
-                </div>
-              ) : (
-                <form
-                  onSubmit={(e) => void handleSendReaction(e)}
-                  className="flex items-center gap-1.5 rounded-full border border-white/12 bg-[#0c0c10]/80 backdrop-blur-md p-1.5 shadow-xl"
-                >
-                  <div className="flex items-center gap-0.5 pl-1">
-                    {REACTION_EMOJIS.map((em) => (
-                      <button
-                        key={em}
-                        type="button"
-                        onClick={() => setSelectedEmoji(em)}
-                        className={`w-8 h-8 rounded-full text-sm transition ${
-                          selectedEmoji === em ? 'bg-white/15 scale-110' : 'opacity-60 hover:opacity-100'
-                        }`}
-                      >
-                        {em}
-                      </button>
-                    ))}
-                  </div>
-                  <input
-                    type="text"
-                    maxLength={160}
-                    placeholder="Reply (optional)"
-                    value={replyNote}
-                    onChange={(e) => setReplyNote(e.target.value)}
-                    className="flex-1 min-w-0 bg-transparent px-2 text-base sm:text-xs text-white placeholder:text-white/35 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={sendingReaction}
-                    aria-label="Send reaction"
-                    className="p-1.5 rounded-full bg-white text-[#050507] hover:bg-white/90 disabled:opacity-50"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                  </button>
-                </form>
-              )}
-            </div>
+              {finishState === 'error' && <p className={styles.error} role="alert">Couldn’t finish the bloom. Your note is still here; please try again.</p>}
+            </>
           )}
-
-          {progress >= 0.94 && (
-            <a
-              href="/bloom"
-              className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-4 z-20 text-[10px] font-mono tracking-wider text-white/55 hover:text-white transition"
-            >
-              Craft your own Bloom →
-            </a>
-          )}
-
-          <a
-            href="https://theflowlabs.online"
-            target="_blank"
-            rel="noreferrer"
-            className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-4 z-20 text-[10px] font-mono tracking-wider text-white/35 hover:text-white/70 transition"
-          >
-            theflowlabs.online
-          </a>
-        </>
-      )}
+        </section>
+      </div>
     </div>
   );
 }
 
+function RecipientExperience({ querySlug, preview }: { querySlug: string | null; preview: boolean }) {
+  const [gate, setGate] = useState<Gate>({ state: 'loading' });
+  const [slug, setSlug] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Preview | null>(null);
+  const [opened, setOpened] = useState<OpenedBloom | null>(null);
+  const [pin, setPin] = useState('');
+  const [opening, setOpening] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState('');
+  const gateRequest = useRef<AbortController | null>(null);
+  const formRef = useRef<HTMLInputElement>(null);
+  const openRequest = useRef<AbortController | null>(null);
+  const mediaRequest = useRef<AbortController | null>(null);
+  const routeEpoch = useRef(0);
+
+  const clearRequests = useCallback(() => {
+    routeEpoch.current += 1;
+    gateRequest.current?.abort();
+    openRequest.current?.abort();
+    mediaRequest.current?.abort();
+    openRequest.current = null;
+  }, []);
+
+  const check = useCallback(async (urlSlug: string) => {
+    gateRequest.current?.abort();
+    const controller = new AbortController();
+    gateRequest.current = controller;
+    setChecking(true);
+    try {
+      const response = await fetch(bloomAction('read', { slug: urlSlug }), { cache: 'no-store', signal: controller.signal });
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      if (['ready', 'locked', 'scheduled', 'expired', 'unavailable', 'burned'].includes(result.state)) {
+        setGate(result as Gate);
+      } else if (response.status === 404) {
+        setGate({ state: 'not_found' });
+      } else {
+        setGate({ state: 'error' });
+      }
+    } catch {
+      if (!controller.signal.aborted) setGate({ state: 'error' });
+    } finally {
+      if (!controller.signal.aborted) setChecking(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setOpened(null);
+    setOpening(false);
+    setGate({ state: 'loading' });
+    setError('');
+    setPin('');
+    if (preview) {
+      setChecking(false);
+      const local = loadPreview();
+      setDraft(local);
+      setSlug(null);
+      setGate(local ? previewGate(local) : { state: 'not_found' });
+      return clearRequests;
+    }
+    setDraft(null);
+    const resolved = resolveBloomSlug(window.location.pathname, 's', querySlug);
+    setSlug(resolved);
+    if (resolved) void check(resolved);
+    else setGate({ state: 'not_found' });
+    return clearRequests;
+  }, [check, clearRequests, preview, querySlug]);
+
+  useEffect(() => {
+    if (error && !opening && gate.state === 'locked') formRef.current?.focus();
+  }, [error, gate.state, opening]);
+
+  const checkAgain = useCallback(() => {
+    if (openRequest.current) return;
+    if (preview && draft) setGate(previewGate(draft));
+    else if (slug && !preview) void check(slug);
+  }, [check, draft, preview, slug]);
+
+  useAtBoundary(gate.state === 'scheduled' ? gate.reveal_at : null, checkAgain, !opened);
+  useAtBoundary(gate.state === 'ready' || gate.state === 'locked' ? gate.expires_at : null, checkAgain, !opened);
+
+  async function handleOpen(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (openRequest.current) return;
+    const controller = new AbortController();
+    openRequest.current = controller;
+    gateRequest.current?.abort();
+    setChecking(false);
+    setError('');
+    setOpening(true);
+    try {
+      if (preview && draft) {
+        const current = previewGate(draft);
+        if (current.state !== 'ready' && current.state !== 'locked') {
+          setGate(current);
+        } else if (draft.previewPin && pin.trim() !== draft.previewPin) {
+          setError('That PIN doesn’t match. Check the hint or ask the sender.');
+        } else {
+          setOpened({ record: draft.record, access_token: '' });
+        }
+        return;
+      }
+      if (!slug) return;
+      const response = await postBloom('open', { slug, ...(pin.trim() ? { pin: pin.trim() } : {}) }, controller.signal);
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      if (response.ok && result.record?.slug === slug && result.access_token) {
+        setOpened(result as OpenedBloom);
+      } else if (['expired', 'unavailable', 'burned'].includes(result.code)) {
+        setGate({ state: result.code });
+      } else if (result.code === 'scheduled' || result.code === 'locked') {
+        await check(slug);
+      } else if (result.code === 'incorrect_pin' || (result.code === 'invalid_request' && gate.state === 'locked')) {
+        setError('That PIN doesn’t match. Check the hint or ask the sender.');
+      } else if (response.status === 429) {
+        setError('Too many attempts. Wait a little before trying again.');
+      } else if (response.status === 404) {
+        setGate({ state: 'not_found' });
+      } else {
+        setError('Couldn’t open the bloom. Check your connection and try again.');
+      }
+    } catch {
+      if (!controller.signal.aborted) setError('Couldn’t open the bloom. Check your connection and try again.');
+    } finally {
+      if (openRequest.current === controller) {
+        setOpening(false);
+        openRequest.current = null;
+      }
+    }
+  }
+
+  const finish = useCallback(async () => {
+    if (!opened || preview) return;
+    const epoch = routeEpoch.current;
+    const response = await postBloom('finish', { slug: opened.record.slug, access_token: opened.access_token });
+    if (!response.ok || epoch !== routeEpoch.current) throw new Error('Bloom could not be finished');
+  }, [opened, preview]);
+
+  const refresh = useCallback(async () => {
+    if (!opened || preview) return;
+    mediaRequest.current?.abort();
+    const controller = new AbortController();
+    mediaRequest.current = controller;
+    const response = await postBloom('open', { slug: opened.record.slug, access_token: opened.access_token }, controller.signal);
+    if (!response.ok) throw new Error('Bloom could not be refreshed');
+    const result = await response.json() as OpenedBloom;
+    if (controller.signal.aborted || result.record?.slug !== opened.record.slug) throw new Error('Bloom media unavailable');
+    setOpened((current) => current?.access_token === opened.access_token ? { record: result.record, access_token: result.access_token || opened.access_token } : current);
+  }, [opened, preview]);
+
+  const close = useCallback(() => {
+    clearRequests();
+    setOpened(null);
+    setGate({ state: 'burned' });
+  }, [clearRequests]);
+  const expire = useCallback(() => {
+    clearRequests();
+    setOpened(null);
+    setGate({ state: 'expired' });
+  }, [clearRequests]);
+
+  let content;
+  if (opened) {
+    content = <RecipientBloom opened={opened} preview={preview} finish={finish} onClosed={close} onInvalid={expire} onRefresh={refresh} />;
+  } else if (gate.state === 'loading') {
+    content = <RecipientState title="Finding your bloom" busy />;
+  } else if (gate.state === 'not_found') {
+    content = <RecipientState title={preview ? 'No preview in this tab' : 'We couldn’t find this bloom'} text={preview ? 'Return to the creator and open the preview again.' : 'Check the link or ask the sender to share it again.'}>{preview && <a href="/bloom" className={styles.secondary}>Back to the creator</a>}</RecipientState>;
+  } else if (gate.state === 'error') {
+    content = <RecipientState title="Couldn’t load this bloom" text="Check your connection and try again."><button type="button" className={styles.button} onClick={checkAgain} disabled={checking}>{checking ? 'Checking…' : 'Try again'}</button></RecipientState>;
+  } else if (gate.state === 'burned' || gate.state === 'unavailable') {
+    content = <RecipientState title={gate.state === 'burned' ? 'This bloom is closed' : 'This bloom is no longer available'} text={gate.state === 'burned' ? preview ? 'Your real bloom hasn’t been opened or closed.' : 'It was made to be opened once.' : 'It may have been opened once already or taken down by the sender.'} />;
+  } else if (gate.state === 'expired') {
+    content = <RecipientState title="This bloom has expired" text="Its viewing window has ended. Ask the sender if they can share a new bloom." />;
+  } else if (gate.state === 'scheduled') {
+    content = <RecipientState title="It isn’t time to open yet" mark="date" text="Your bloom will be ready at this time, in your time zone.">
+      {gate.reveal_at && <><RecipientDate date={gate.reveal_at} /><RecipientCountdown date={gate.reveal_at} /></>}
+      <div className={styles.row} style={{ marginTop: '.8rem' }}>
+        <button type="button" className={styles.secondary} onClick={checkAgain} disabled={checking}>{checking ? 'Checking…' : 'Check again'}</button>
+        {preview && draft && <button type="button" className={styles.button} onClick={() => setOpened({ record: draft.record, access_token: '' })}>Preview the opened bloom</button>}
+      </div>
+    </RecipientState>;
+  } else {
+    const locked = gate.state === 'locked';
+    content = <RecipientState title={locked ? 'This bloom needs a PIN' : 'A bloom for you'} mark={locked ? 'lock' : 'sealed'} text={locked ? 'Enter the PIN shared by the sender.' : 'Open the envelope to see your flower and read the note.'}>
+      <form className={styles.form} onSubmit={(event) => void handleOpen(event)}>
+        {(!preview || draft?.record.burn_after_read) && <p className={styles.notice}><Flame size={16} aria-hidden="true" /> {preview ? 'Your bloom can be opened only once.' : 'Some blooms can be opened only once. Open this one when you’re ready to read.'}</p>}
+        {locked && (
+          <>
+            <label className={styles.field}>
+              PIN
+              <input
+                className={styles.input} type="password" autoComplete="off" maxLength={12}
+                required disabled={opening} value={pin} ref={formRef}
+                aria-describedby={[gate.pin_hint && 'recipient-pin-hint', error && 'recipient-open-error'].filter(Boolean).join(' ') || undefined}
+                aria-invalid={Boolean(error) || undefined}
+                onChange={(event) => { setPin(event.target.value); setError(''); }}
+              />
+            </label>
+            {gate.pin_hint && <p id="recipient-pin-hint" className={styles.copy} dir="auto">Hint: {gate.pin_hint}</p>}
+          </>
+        )}
+        <button type="submit" className={styles.button} disabled={opening}>
+          <MailOpen size={18} aria-hidden="true" /> {opening ? 'Opening…' : 'Open bloom'}
+        </button>
+        {error && <p id="recipient-open-error" role="alert" className={styles.error}>{error}</p>}
+      </form>
+    </RecipientState>;
+  }
+  return <RecipientLayout preview={preview}>{content}</RecipientLayout>;
+}
+
+function RecipientRoute() {
+  const search = useSearchParams();
+  const querySlug = search.get('slug');
+  const preview = search.get('preview') === '1';
+  return <RecipientExperience key={preview ? 'preview' : `share:${querySlug ?? ''}`} querySlug={querySlug} preview={preview} />;
+}
+
 export default function RecipientSharePage() {
-  return (
-    <Suspense fallback={<div className="h-[100dvh] w-full bg-[#0A0A0A]" />}>
-      <RecipientExperienceInner />
-    </Suspense>
-  );
+  return <Suspense fallback={<RecipientLayout><RecipientState title="Finding your bloom" busy /></RecipientLayout>}><RecipientRoute /></Suspense>;
 }

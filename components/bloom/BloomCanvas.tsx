@@ -565,8 +565,9 @@ export default function BloomCanvas({
     const height = container.clientHeight || window.innerHeight;
     const isMobile = width < 768;
     const activeParticleCount = isMobile ? 2400 : PARTICLE_COUNT;
-    const activeFireflyCount = isMobile ? 90 : FIREFLY_COUNT;
-    const activePixelRatio = Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2);
+    const activeFireflyCount = isMobile ? 28 : Math.floor(FIREFLY_COUNT / 3);
+    const activePixelRatio = Math.min(window.devicePixelRatio, isMobile ? 1.35 : 1.65);
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(themeMeta.bgHex);
@@ -594,7 +595,7 @@ export default function BloomCanvas({
     setWebglError(null);
     renderer.setSize(width, height);
     renderer.setPixelRatio(activePixelRatio);
-    renderer.domElement.style.touchAction = 'none';
+    renderer.domElement.style.touchAction = 'pan-y';
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -912,8 +913,8 @@ export default function BloomCanvas({
             vGlow = mix(0.75, 1.0, morph);
 
             vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
-            float sizeBoost = 120.0 + uAudioEnergy * 42.0 + ripple * 48.0;
-            gl_PointSize = (aSize * sizeBoost * uPixelRatio) / max(1.0, -mvPosition.z);
+            float sizeBoost = 128.0 + uAudioEnergy * 20.0 + ripple * 24.0;
+            gl_PointSize = clamp((aSize * sizeBoost * uPixelRatio) / max(1.0, -mvPosition.z), 1.25, 5.5);
             gl_Position = projectionMatrix * mvPosition;
           }
         `,
@@ -924,8 +925,8 @@ export default function BloomCanvas({
           void main() {
             float d = length(gl_PointCoord - vec2(0.5));
             if (d > 0.5) discard;
-            float alpha = pow(1.0 - d * 2.0, 2.2) * vGlow;
-            gl_FragColor = vec4(vColor, alpha);
+            float alpha = pow(1.0 - d * 2.0, 1.65) * vGlow;
+            gl_FragColor = vec4(mix(vColor, vec3(0.92, 0.82, 0.70), 0.36), alpha);
           }
         `,
       });
@@ -1127,8 +1128,10 @@ export default function BloomCanvas({
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      uniforms.uTime.value += dt;
-      fireflyUniforms.uTime.value += dt;
+      if (!reduceMotion.matches) {
+        uniforms.uTime.value += dt;
+        fireflyUniforms.uTime.value += dt;
+      }
 
       const energy = getAudioEnergyRef.current?.() ?? 0;
       uniforms.uAudioEnergy.value = energy;
@@ -1160,23 +1163,12 @@ export default function BloomCanvas({
 
       if (!userInteracting) {
         const aspect = camera.aspect || 1;
-        const zoomOut = aspect < 0.85 ? 2.2 : 0;
-        const angle = p * Math.PI * 1.45 - 0.35;
-        let radius = 7.2 + zoomOut;
-        let camY = 1.6;
-        if (p >= 0.38 && p < 0.66) {
-          radius = 5.6 + zoomOut;
-          camY = 0.85 + Math.sin((p - 0.38) * 10) * 0.7;
-        } else if (p >= 0.66 && p < 0.84) {
-          radius = 4.6 + zoomOut * 0.8;
-          camY = 1.4;
-        } else if (p >= 0.84) {
-          radius = (hasPhotoRef.current ? 5.8 : 6.8) + zoomOut;
-          camY = hasPhotoRef.current ? 0.55 : 1.1;
-        }
-
-        const parallaxX = gyro.x * 0.9;
-        const parallaxY = gyro.y * 0.55;
+        const zoomOut = Math.max(0, (1 / Math.max(.5, aspect) - .9) * 3.6);
+        const angle = reduceMotion.matches ? .15 : -.30 + p * .64;
+        const radius = (flowerType === 'sakura' ? 10.8 : 8.8) + zoomOut - Math.sin(p * Math.PI) * .9;
+        const camY = flowerType === 'sunflower' ? 3.8 : 2.65;
+        const parallaxX = reduceMotion.matches ? 0 : gyro.x * 0.22;
+        const parallaxY = reduceMotion.matches ? 0 : gyro.y * 0.16;
         const targetX =
           (hasPhotoRef.current && p >= 0.84 ? 0 : Math.sin(angle) * radius) + parallaxX;
         const targetZ = hasPhotoRef.current && p >= 0.84 ? radius : Math.cos(angle) * radius;

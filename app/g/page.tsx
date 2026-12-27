@@ -1,219 +1,195 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ArrowRight, Plus, Sparkles } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
-import AsciiBloomCanvas from '@/components/bloom/AsciiBloomCanvas';
-import ClassicBloomCanvas from '@/components/bloom/ClassicBloomCanvas';
-import { FLOWERS, isClassicStyle, normalizeToAsciiMode, type BloomShareRecord } from '@/lib/bloom-data';
+import { Plus } from 'lucide-react';
+import { GardenBouquet, type GardenStem } from '@/components/bloom/GardenBouquet';
+import { GardenHost } from '@/components/bloom/GardenHost';
+import {
+  bloomAction, postBloom, RecipientCountdown, RecipientDate, RecipientLayout, RecipientState, resolveBloomSlug, useAtBoundary,
+} from '@/components/bloom/RecipientStationery';
+import styles from '@/components/bloom/RecipientStationery.module.css';
 
-interface GardenRow {
-  id: string;
-  slug: string;
-  title: string | null;
-  recipient_name: string | null;
-  expires_at: string;
-}
+type GardenResult = {
+  state: 'ready' | 'scheduled' | 'expired' | 'unavailable' | 'not_found' | 'error' | 'loading';
+  garden?: { slug: string; title?: string | null; recipient_name?: string | null; reveal_at?: string | null; expires_at?: string | null };
+  blooms?: { slug: string }[];
+};
 
-function GardenViewerInner() {
-  const searchParams = useSearchParams();
-  const [garden, setGarden] = useState<GardenRow | null>(null);
-  const [blooms, setBlooms] = useState<BloomShareRecord[]>([]);
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
+function GardenExperience() {
+  const querySlug = useSearchParams().get('slug');
+  const [slug, setSlug] = useState<string | null>(null);
+  const [result, setResult] = useState<GardenResult>({ state: 'loading' });
+  const [invite, setInvite] = useState<string | null>(null);
+  const [inviteStatus, setInviteStatus] = useState<'none' | 'accepted' | 'rejected' | 'error'>('none');
+  const [stems, setStems] = useState<GardenStem[] | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [issue, setIssue] = useState<string | null>(null);
+  const currentRequest = useRef<AbortController | null>(null);
+  const currentBouquet = useRef<AbortController | null>(null);
+
+  const check = useCallback(async (gardenSlug: string) => {
+    currentRequest.current?.abort();
+    const controller = new AbortController();
+    currentRequest.current = controller;
+    setChecking(true);
+    try {
+      const response = await fetch(bloomAction('garden-view', { slug: gardenSlug }), { cache: 'no-store', signal: controller.signal });
+      const payload = await response.json();
+      if (controller.signal.aborted) return;
+      if (response.ok && ['ready', 'scheduled', 'expired', 'unavailable'].includes(payload.state)) {
+        setResult(payload as GardenResult);
+      } else if (response.status === 404) {
+        setResult({ state: 'not_found' });
+      } else {
+        setResult({ state: 'error' });
+      }
+      if (payload.state !== 'ready') {
+        currentBouquet.current?.abort();
+        setStems(null);
+        setOpening(false);
+      }
+    } catch {
+      if (!controller.signal.aborted) setResult({ state: 'error' });
+    } finally {
+      if (!controller.signal.aborted) setChecking(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const pathPart = window.location.pathname.split('/g/')[1]?.split('/')[0]?.trim();
-    const querySlug = searchParams.get('slug')?.trim();
-    const resolved = pathPart || querySlug || null;
-
+    const resolved = resolveBloomSlug(window.location.pathname, 'g', querySlug);
+    const token = new URLSearchParams(window.location.hash.slice(1)).get('invite_token');
+    setInvite(token);
+    setInviteStatus('none');
+    setSlug(resolved);
+    setStems(null);
+    setIssue(null);
+    setOpening(false);
     if (!resolved) {
-      setNotFound(true);
-      setLoading(false);
+      setResult({ state: 'not_found' });
       return;
     }
+    setResult({ state: 'loading' });
+    void check(resolved);
+    return () => {
+      currentRequest.current?.abort();
+      currentBouquet.current?.abort();
+    };
+  }, [check, querySlug]);
 
+  useEffect(() => {
+    if (!slug || !invite || result.state !== 'scheduled') return;
     let active = true;
-    void (async () => {
-      const { data: gRow, error: gErr } = await supabase
-        .from('bloom_gardens')
-        .select('id, slug, title, recipient_name, expires_at')
-        .eq('slug', resolved)
-        .maybeSingle();
+    void postBloom('garden-invite', { slug, invite_token: invite }).then(async (response) => {
+      const data = await response.json();
+      if (active) setInviteStatus(response.ok && data.garden?.accepting ? 'accepted' : 'rejected');
+    }).catch(() => { if (active) setInviteStatus('error'); });
+    return () => { active = false; };
+  }, [invite, result.state, slug]);
 
-      if (!active) return;
-      if (gErr || !gRow) {
-        setNotFound(true);
-        setLoading(false);
+  const checkAgain = useCallback(() => { if (slug) void check(slug); }, [check, slug]);
+  useAtBoundary(result.state === 'scheduled' ? result.garden?.reveal_at : null, checkAgain);
+  useAtBoundary(result.state === 'ready' ? result.garden?.expires_at : null, checkAgain);
+
+  async function openBouquet() {
+    if (!result.blooms?.length || opening || result.state !== 'ready') return;
+    currentBouquet.current?.abort();
+    const controller = new AbortController();
+    currentBouquet.current = controller;
+    setOpening(true);
+    setIssue(null);
+    let next = result;
+    if (issue) {
+      try {
+        const response = await fetch(bloomAction('garden-view', { slug: result.garden?.slug ?? '' }), { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error('Could not check for stems');
+        next = await response.json() as GardenResult;
+        if (controller.signal.aborted) return;
+        setResult(next);
+        if (next.state !== 'ready') {
+          setStems(null);
+          setOpening(false);
+          return;
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setOpening(false);
+          setIssue('Couldn’t refresh the stem list. Check your connection and try again.');
+        }
         return;
       }
-
-      setGarden(gRow as GardenRow);
-      document.title = gRow.title
-        ? `${gRow.title} — Garden · The Flow Labs`
-        : 'Bouquet Garden — The Flow Labs';
-
-      const { data: shareRows } = await supabase
-        .from('bloom_shares')
-        .select(
-          'id, slug, flower_type, message_type, animation_style, theme, recipient_name, sender_name, custom_note, photo_url, photo_url_2, audio_url, audio_preset, expires_at, created_at'
-        )
-        .eq('garden_id', gRow.id)
-        .order('created_at', { ascending: true });
-
-      if (!active) return;
-      setBlooms((shareRows as BloomShareRecord[]) || []);
-      setLoading(false);
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [searchParams]);
-
-  if (loading) {
-    return (
-      <div className="h-[100dvh] w-full bg-[#0A0A0A] flex items-center justify-center">
-        <p className="text-xs font-mono uppercase tracking-[0.25em] text-white/40 animate-pulse">
-          Gathering Bouquet...
-        </p>
-      </div>
-    );
+    }
+    const bloomSlugs = (next.blooms ?? []).map((bloom) => bloom.slug);
+    const opened = new Map((stems ?? []).filter((stem) => bloomSlugs.includes(stem.record.slug)).map((stem) => [stem.record.slug, stem]));
+    const toOpen = bloomSlugs.filter((bloomSlug) => !opened.has(bloomSlug));
+    let pending = 0;
+    await Promise.all(Array.from({ length: Math.min(5, toOpen.length) }, async () => {
+      while (!controller.signal.aborted && pending < toOpen.length) {
+        const bloomSlug = toOpen[pending++];
+        try {
+          const response = await fetch(bloomAction('open'), {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+            signal: controller.signal, body: JSON.stringify({ slug: bloomSlug }),
+          });
+          if (!response.ok) continue;
+          const data = await response.json() as GardenStem;
+          if (data.record?.slug === bloomSlug && data.access_token) opened.set(bloomSlug, data);
+        } catch {
+          // Individual notes stay sealed when an open request fails.
+        }
+      }
+    }));
+    if (controller.signal.aborted) return;
+    setOpening(false);
+    const ready = bloomSlugs.map((bloomSlug) => opened.get(bloomSlug)).filter((stem): stem is GardenStem => Boolean(stem));
+    setStems(ready);
+    if (ready.length < bloomSlugs.length) {
+      const missed = bloomSlugs.length - ready.length;
+      setIssue(ready.length ? `${missed} ${missed === 1 ? 'stem couldn’t' : 'stems couldn’t'} be opened.` : 'Couldn’t open the bouquet. Check your connection and try again.');
+    }
   }
 
-  if (notFound || !garden) {
-    return (
-      <div className="h-[100dvh] w-full bg-[#0A0A0A] text-white flex flex-col items-center justify-center px-6 text-center">
-        <p className="text-xs font-mono uppercase tracking-[0.25em] text-white/40 mb-3">404</p>
-        <h1 className="text-xl sm:text-2xl font-medium text-white/90 mb-2">
-          This bouquet garden could not be found
-        </h1>
-        <a
-          href="/bloom"
-          className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-5 py-2 text-xs font-mono text-white hover:bg-white/10 transition"
-        >
-          Start your own Bloom
-          <ArrowRight className="w-3.5 h-3.5" />
-        </a>
-      </div>
+  let content;
+  if (result.state === 'loading') {
+    content = <RecipientState title="Finding your bouquet" mark="garden" busy />;
+  } else if (result.state === 'scheduled') {
+    const revealAt = result.garden?.reveal_at;
+    const inviteUrl = inviteStatus === 'accepted' && slug && invite ? `/bloom?${new URLSearchParams({ garden: slug })}#${new URLSearchParams({ invite_token: invite })}` : null;
+    content = (
+      <RecipientState title="Your bouquet is still growing" mark="date" text="All the stems open together at the time below, in your time zone.">
+        {revealAt && <><RecipientDate date={revealAt} /><RecipientCountdown date={revealAt} /></>}
+        <div className={styles.section}>
+          {inviteUrl ? (
+            <a href={inviteUrl} className={styles.button}><Plus size={17} aria-hidden="true" /> Add a stem</a>
+          ) : (
+            <>
+              <p className={styles.copy}>{inviteStatus === 'rejected' ? 'This invitation is no longer active. Ask the host for a new one.' : inviteStatus === 'error' ? 'Couldn’t check the invitation. Refresh this page and try again.' : 'If you were invited to add a stem, use the separate invitation from the host.'}</p>
+              <button type="button" className={styles.secondary} style={{ marginTop: '.75rem' }} disabled={checking} onClick={checkAgain}>{checking ? 'Checking…' : 'Check again'}</button>
+            </>
+          )}
+        </div>
+      </RecipientState>
     );
+  } else if (result.state === 'ready') {
+    content = <GardenBouquet title={result.garden?.title} recipient={result.garden?.recipient_name} count={result.blooms?.length ?? 0} stems={stems} opening={opening} issue={issue} onOpen={() => void openBouquet()} />;
+  } else if (result.state === 'expired') {
+    content = <RecipientState title="This bouquet has expired" mark="garden" text="Its viewing window has ended." />;
+  } else if (result.state === 'unavailable') {
+    content = <RecipientState title="This bouquet is no longer available" mark="garden" text="Ask the host for a new link." />;
+  } else if (result.state === 'error') {
+    content = <RecipientState title="Couldn’t load the bouquet" mark="garden" text="Check your connection and try again."><button type="button" className={styles.button} disabled={checking} onClick={checkAgain}>{checking ? 'Checking…' : 'Try again'}</button></RecipientState>;
+  } else {
+    content = <RecipientState title="We couldn’t find this bouquet" mark="garden" text="Check the link or ask the host to share it again." />;
   }
+  return <RecipientLayout label="Group bouquet">{content}</RecipientLayout>;
+}
 
-  const activeBloom = blooms[selectedIdx] ?? null;
-
-  return (
-    <div className="relative h-[100dvh] w-full overflow-hidden bg-[#050507] text-white">
-      {activeBloom ? (
-        isClassicStyle(activeBloom.animation_style) ? (
-          <ClassicBloomCanvas
-            key={activeBloom.id}
-            messageType={activeBloom.message_type}
-            photoUrl={activeBloom.photo_url}
-            recipientName={activeBloom.recipient_name || garden.recipient_name}
-            senderName={activeBloom.sender_name}
-            customNote={activeBloom.custom_note}
-            progress={0.8}
-            isPlaying
-          />
-        ) : (
-          <AsciiBloomCanvas
-            key={activeBloom.id}
-            mode={normalizeToAsciiMode(activeBloom.animation_style)}
-            messageType={activeBloom.message_type}
-            theme="default"
-            photoUrl={activeBloom.photo_url}
-            recipientName={activeBloom.recipient_name || garden.recipient_name}
-            senderName={activeBloom.sender_name}
-            customNote={activeBloom.custom_note}
-            progress={0.85}
-            isPlaying
-          />
-        )
-      ) : (
-        <div className="w-full h-full flex flex-col items-center justify-center px-6 text-center">
-          <Sparkles className="w-6 h-6 text-rose-300 mb-4" />
-          <h1
-            className="text-2xl sm:text-4xl italic text-white/95 mb-2"
-            style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
-          >
-            {garden.title || 'This garden is waiting for its first bloom'}
-          </h1>
-          <p className="text-sm text-white/55 mb-6">
-            Share the invite link so everyone can add a flower to this bouquet.
-          </p>
-          <a
-            href={`/bloom?garden=${garden.slug}`}
-            className="inline-flex items-center gap-2 rounded-full bg-white text-[#050507] font-semibold text-xs px-5 py-2.5 hover:bg-white/90 transition"
-          >
-            <Plus className="w-4 h-4" />
-            Add the First Bloom
-          </a>
-        </div>
-      )}
-
-      <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        <div className="pointer-events-auto rounded-full border border-white/10 bg-[#0c0c10]/75 backdrop-blur-md px-4 py-1.5">
-          <span className="text-xs font-mono text-white/90">{garden.title || 'Group Bouquet'}</span>
-          <span className="ml-2 text-[11px] font-mono text-white/45">
-            {blooms.length} {blooms.length === 1 ? 'bloom' : 'blooms'}
-          </span>
-        </div>
-
-        <a
-          href={`/bloom?garden=${garden.slug}`}
-          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 hover:bg-white/20 backdrop-blur-md px-3.5 py-1.5 text-xs font-mono text-white transition"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Add Your Bloom
-        </a>
-      </div>
-
-      {blooms.length > 0 && (
-        <div className="absolute bottom-[max(3.25rem,calc(env(safe-area-inset-bottom)+2.5rem))] inset-x-3 sm:inset-x-4 z-20 flex justify-center pointer-events-none">
-          <div className="pointer-events-auto flex items-center gap-2 overflow-x-auto max-w-2xl rounded-2xl border border-white/10 bg-[#0c0c10]/78 backdrop-blur-md p-2">
-            {blooms.map((b, idx) => {
-              const active = idx === selectedIdx;
-              const f = FLOWERS[b.flower_type];
-              return (
-                <button
-                  key={b.id}
-                  onClick={() => setSelectedIdx(idx)}
-                  className={`shrink-0 flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs transition ${
-                    active
-                      ? 'border-white/40 bg-white/12 text-white'
-                      : 'border-white/8 bg-white/[0.02] text-white/60 hover:text-white'
-                  }`}
-                >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: f?.accent ?? '#f43f5e' }}
-                  />
-                  <span>{b.sender_name || 'Bloom'}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-4 z-20 flex items-center justify-between text-[10px] font-mono text-white/40 pointer-events-none">
-        <a href="/bloom" className="pointer-events-auto hover:text-white/80 transition">
-          Craft your own Bloom →
-        </a>
-        <a href="https://theflowlabs.online" target="_blank" rel="noreferrer" className="pointer-events-auto hover:text-white/80 transition">
-          Built by The Flow Labs
-        </a>
-      </div>
-    </div>
-  );
+function GardenRoute() {
+  const params = useSearchParams();
+  return params.get('host') === '1' ? <GardenHost querySlug={params.get('slug')} /> : <GardenExperience />;
 }
 
 export default function GardenPage() {
-  return (
-    <Suspense fallback={<div className="h-[100dvh] w-full bg-[#0A0A0A]" />}>
-      <GardenViewerInner />
-    </Suspense>
-  );
+  return <Suspense fallback={<RecipientLayout label="Group bouquet"><RecipientState title="Loading the garden" mark="garden" busy /></RecipientLayout>}><GardenRoute /></Suspense>;
 }

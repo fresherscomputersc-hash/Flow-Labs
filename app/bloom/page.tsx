@@ -1,1061 +1,302 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import dynamic from 'next/dynamic';
+import { ArrowDownRight, ArrowUpRight, AudioLines, Check, ChevronDown, Copy, Expand, Flower2, Gift, ImagePlus, Mail, Pause, Play, QrCode, RotateCcw, Send, Volume2, X } from 'lucide-react';
 import { nanoid } from 'nanoid';
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Clock,
-  Copy,
-  ExternalLink,
-  Flame,
-  Image as ImageIcon,
-  Languages,
-  Lock,
-  Music,
-  Pause,
-  Play,
-  QrCode,
-  RotateCcw,
-  SlidersHorizontal,
-  Sparkles,
-  Terminal,
-  Upload,
-  Volume2,
-  VolumeX,
-  X,
-} from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import {
-  AUDIO_PRESETS,
-  BLOOM_PHASES,
-  EXPIRY_OPTIONS,
-  MESSAGE_PRESETS,
-  STYLE_OPTIONS,
-  getPhaseFromProgress,
-  type AsciiMode,
-  type AudioPreset,
-  type BloomPhase,
-  type ExpiryOption,
-  type MessageType,
-} from '@/lib/bloom-data';
 import { BloomAudioEngine } from '@/lib/bloom-audio';
-import AsciiBloomCanvas, {
-  type AsciiCanvasMetrics,
-  type FoleyEvent,
-} from '@/components/bloom/AsciiBloomCanvas';
-import ClassicBloomCanvas from '@/components/bloom/ClassicBloomCanvas';
+import { AUDIO_PRESETS, BLOOM_THEMES, EXPIRY_OPTIONS, FLOWERS, LANG_TO_BCP47, MESSAGE_PRESETS, STYLE_OPTIONS, type AnimationStyle, type AudioPreset, type BloomShareRecord, type BloomTheme, type ExpiryOption, type FlowerType, type MessageType } from '@/lib/bloom-data';
+import { BLOOM_PREVIEW_KEY, giftDates, mediaType, telegramShare, whatsappShare } from '@/components/bloom/studio-utils';
 import VoiceRecorder from '@/components/bloom/VoiceRecorder';
 import GiftCardModal from '@/components/bloom/GiftCardModal';
+import PhotoPrep from '@/components/bloom/PhotoPrep';
+import SenderInbox from '@/components/bloom/SenderInbox';
+
+const BotanicalCanvas = dynamic(() => import('@/components/bloom/BotanicalBloomCanvas'), { ssr: false, loading: () => <div className="bloom-stage-loading"><Flower2 aria-hidden="true" size={52} strokeWidth={1}/><span>Preparing the flower</span></div> });
+const Characters = dynamic(() => import('@/components/bloom/AsciiBloomCanvas'), { ssr: false });
+const Constellation = dynamic(() => import('@/components/bloom/BloomCanvas'), { ssr: false });
+
+const chapters = [ ['Bud', 0], ['Opening', .46], ['In bloom', .68] ] as const;
+const flowerCopy: Record<FlowerType, string> = { rose:'Layered & soft', sunflower:'Warm & open', lotus:'Quiet & sculptural', sakura:'Delicate & airy' };
+const occasionOrder: MessageType[] = ['love', 'birthday', 'thank_you', 'miss_you', 'sorry', 'anniversary', 'congrats', 'get_well', 'custom'];
+type MediaKind = 'photo' | 'photo_2' | 'audio' | 'voice_note';
+type LocalFile = { file: File; url: string };
+type Prepared = { bucket: string; uploadGrant: string; uploads: { kind: MediaKind; path: string; token: string; mime: string }[] };
+type Created = { slug: string; expires_at: string; view_token?: string; bookmarked?: boolean };
+type Garden = { slug: string; reveal_at?: string; accepting: boolean };
+
+function dateLabel(value: string) {
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+}
+
+async function bloomRequest<T>(action: string, body?: unknown, token?: string, query?: Record<string, string>): Promise<T> {
+  const params = new URLSearchParams({ action, ...query });
+  const response = await fetch(`/api/bloom?${params}`, { method: body === undefined ? 'GET' : 'POST', cache: 'no-store', headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw new Error(data?.error ?? 'The studio could not be reached. Your draft is still here.');
+  return data as T;
+}
+
+function useDraftFile() {
+  const [current, setCurrent] = useState<LocalFile | null>(null);
+  const setFile = useCallback((file: File | null) => setCurrent(file ? { file, url: URL.createObjectURL(file) } : null), []);
+  useEffect(() => () => { if (current) URL.revokeObjectURL(current.url); }, [current]);
+  return [current, setFile] as const;
+}
+
+function Field({ label, children, help }: { label: string; children: ReactNode; help?: string }) {
+  return <label className="bloom-field"><span>{label}</span>{children}{help && <small>{help}</small>}</label>;
+}
+
+function Group({ title, children, number }: { title: string; children: ReactNode; number: string }) {
+  return <section className="bloom-group" aria-label={title}><h2><span aria-hidden="true">{number}</span>{title}</h2>{children}</section>;
+}
 
 export default function BloomStudioPage() {
-  const [mode, setMode] = useState<'classic_rose' | AsciiMode>('classic_rose');
-  const [messageType, setMessageType] = useState<MessageType>('love');
-  const [recipientName, setRecipientName] = useState('');
-  const [senderName, setSenderName] = useState('');
-  const [customNote, setCustomNote] = useState('');
+  const [flower, setFlower] = useState<FlowerType>('rose');
+  const [style, setStyle] = useState<AnimationStyle>('botanical');
+  const [theme, setTheme] = useState<BloomTheme>('default');
+  const [message, setMessage] = useState<MessageType>('love');
+  const [language, setLanguage] = useState('');
+  const [phrase, setPhrase] = useState('');
+  const [recipient, setRecipient] = useState('');
+  const [sender, setSender] = useState('');
+  const [note, setNote] = useState('');
+  const [primary, setPrimary] = useDraftFile();
+  const [secondary, setSecondary] = useDraftFile();
+  const [track, setTrack] = useDraftFile();
+  const [voice, setVoice] = useState<{ blob: Blob; url: string } | null>(null);
+  const [preset, setPreset] = useState<AudioPreset | ''>('');
+  const [listening, setListening] = useState(false);
+  const [reveal, setReveal] = useState('');
+  const [expiry, setExpiry] = useState<ExpiryOption>('30d');
+  const [pin, setPin] = useState('');
+  const [hint, setHint] = useState('');
+  const [burn, setBurn] = useState(false);
+  const [progress, setProgress] = useState(.68);
+  const [playing, setPlaying] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [reduce, setReduce] = useState(false);
+  const [inbox, setInbox] = useState(false);
+  const [garden, setGarden] = useState<Garden | null>(null);
+  const [gardenRequested, setGardenRequested] = useState(false);
+  const [gardenInvite, setGardenInvite] = useState('');
+  const [created, setCreated] = useState<Created | null>(null);
+  const [createdInfo, setCreatedInfo] = useState<{ flower: FlowerType; recipient: string; sender: string; garden?: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [cardOpen, setCardOpen] = useState(false);
+  const [tracker, setTracker] = useState('');
+  const resultRef = useRef<HTMLDivElement>(null);
+  const engine = useRef<BloomAudioEngine | null>(null);
+  const presetInfo = MESSAGE_PRESETS[message];
+  const selectedPhrase = presetInfo.phrases.find(p => p.lang === language) ?? presetInfo.phrases[0];
+  const messageText = phrase.trim() || (message === 'custom' ? '' : selectedPhrase?.text ?? presetInfo.label);
+  const languageTag = LANG_TO_BCP47[language || 'English'];
 
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
-  const [voiceBlob, setVoiceBlob] = useState<Blob | null>(null);
-  const [voicePreviewUrl, setVoicePreviewUrl] = useState<string | null>(null);
-  const [audioPreset, setAudioPreset] = useState<AudioPreset>('velvet_pad');
-  const [audioFile, setAudioFile] = useState<File | null>(null);
-  const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
-  const [isAudioPlaying, setIsAudioPlaying] = useState(false);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    setInbox(q.get('inbox') === '1' || Boolean(q.get('status')));
+    setTracker(q.get('status') || '');
+    const slug = q.get('garden');
+    if (slug) {
+      setGardenRequested(true);
+      const invite = new URLSearchParams(window.location.hash.slice(1)).get('invite_token') || '';
+      setGardenInvite(invite);
+      if (!invite) setError('Open the invitation link from the bouquet host to add a flower.');
+      else void bloomRequest<{ garden: Garden }>('garden-invite', { slug, invite_token: invite }).then(data => setGarden(data.garden)).catch((err: Error) => setError(err.message));
+    }
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduce(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
 
-  const [expiryOption, setExpiryOption] = useState<ExpiryOption>('72h');
-  const [revealAt, setRevealAt] = useState('');
-  const [burnAfterRead, setBurnAfterRead] = useState(false);
-  const [pinCode, setPinCode] = useState('');
-  const [pinHint, setPinHint] = useState('');
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  useEffect(() => {
+    engine.current = new BloomAudioEngine();
+    return () => engine.current?.stop();
+  }, []);
 
-  const [progress, setProgress] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [terminalOpen, setTerminalOpen] = useState(false);
-  const [languagesOpen, setLanguagesOpen] = useState(false);
-  const [metrics, setMetrics] = useState<AsciiCanvasMetrics>({ fps: 60, particles: 0, cols: 0, rows: 0 });
-  const [logs, setLogs] = useState<string[]>([
-    '~/flow-labs $ bloom studio ready',
-    'engine: 2d high-dpi luminous canvas',
-  ]);
-
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [shareError, setShareError] = useState<string | null>(null);
-  const [generatedSlug, setGeneratedSlug] = useState<string | null>(null);
-  const [generatedExpiry, setGeneratedExpiry] = useState<string | null>(null);
-  const [generatedToken, setGeneratedToken] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [showGiftCard, setShowGiftCard] = useState(false);
-
-  const [statusData, setStatusData] = useState<{
-    share: {
-      slug: string;
-      recipient_name: string | null;
-      opened_at: string | null;
-      expires_at: string;
-      burn_after_read: boolean;
+  useEffect(() => {
+    if (!playing || reduce || (style !== 'botanical' && style !== 'constellation')) return;
+    let frame = 0;
+    const startedAt = performance.now();
+    const start = progress;
+    const tick = (time: number) => {
+      const next = Math.min(1, start + (time - startedAt) / 10_000);
+      setProgress(next);
+      if (next < 1) frame = requestAnimationFrame(tick);
+      else setPlaying(false);
     };
-    reactions: { id: string; emoji: string; reply_note: string | null; created_at: string }[];
-  } | null>(null);
-  const [statusError, setStatusError] = useState<string | null>(null);
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+    // A playback run starts at the last settled progress. Scrubbing stops the run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, reduce, style]);
 
-  const [gardenContext, setGardenContext] = useState<{ id: string; slug: string; title: string | null } | null>(null);
-  const [creatingGarden, setCreatingGarden] = useState(false);
-  const [createdGardenSlug, setCreatedGardenSlug] = useState<string | null>(null);
-
-  const audioEngineRef = useRef<BloomAudioEngine | null>(null);
-  const currentPhase: BloomPhase = useMemo(() => getPhaseFromProgress(progress), [progress]);
-  const presetMeta = MESSAGE_PRESETS[messageType];
-
-  useEffect(() => {
-    audioEngineRef.current = new BloomAudioEngine();
-    return () => {
-      audioEngineRef.current?.stop();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (progress >= 1 && isPlaying) {
-      setIsPlaying(false);
-    }
-  }, [progress, isPlaying]);
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get('status');
-    if (token) {
-      void fetch(`/api/bloom-status?token=${encodeURIComponent(token)}`)
-        .then(async (r) => {
-          const json = await r.json();
-          if (!r.ok) throw new Error(json.error || 'Status unavailable');
-          setStatusData(json);
-        })
-        .catch((err) => setStatusError(err instanceof Error ? err.message : 'Unable to load status'));
-    }
-    const gardenSlug = params.get('garden');
-    if (gardenSlug) {
-      void supabase
-        .from('bloom_gardens')
-        .select('id, slug, title')
-        .eq('slug', gardenSlug)
-        .maybeSingle()
-        .then(({ data }) => {
-          if (data) setGardenContext(data);
-        });
-    }
-  }, []);
-
-  const appendLog = useCallback((line: string) => {
-    setLogs((prev) => [...prev.slice(-8), line]);
-  }, []);
-
-  const getAudioEnergy = useCallback(() => {
-    return audioEngineRef.current?.getEnergy() ?? 0;
-  }, []);
-
-  const handleFoley = useCallback((event: FoleyEvent) => {
-    const engine = audioEngineRef.current;
-    if (!engine) return;
-    if (event === 'paper_rustle') engine.playPaperRustle();
-    else if (event === 'seal_shatter') engine.playSealShatter();
-    else if (event === 'bloom_shimmer') engine.playBloomShimmer();
-  }, []);
-
-  const toggleAudioPreview = () => {
-    const engine = audioEngineRef.current;
-    if (!engine) return;
-    if (isAudioPlaying) {
-      engine.stop();
-      setIsAudioPlaying(false);
-      appendLog('audio: muted');
-    } else {
-      if (audioPreviewUrl) {
-        engine.startCustomUrl(audioPreviewUrl);
-        appendLog('audio: custom track');
-      } else {
-        engine.startPreset(audioPreset);
-        appendLog(`audio: ${audioPreset}`);
-      }
-      setIsAudioPlaying(true);
-    }
+  const scrub = (next: number) => { setPlaying(false); setProgress(next); };
+  const toggleAudio = () => {
+    if (!engine.current) return;
+    if (listening) { engine.current.stop(); setListening(false); return; }
+    if (track) engine.current.startCustomUrl(track.url);
+    else if (preset) engine.current.startPreset(preset);
+    else return;
+    setListening(true);
   };
+  const resetAudio = () => { engine.current?.stop(); setListening(false); };
 
-  useEffect(() => {
-    if (!isAudioPlaying || !audioEngineRef.current) return;
-    if (audioPreviewUrl) {
-      audioEngineRef.current.startCustomUrl(audioPreviewUrl);
-    } else {
-      audioEngineRef.current.startPreset(audioPreset);
-    }
-  }, [audioPreset, audioPreviewUrl, isAudioPlaying]);
+  function onVoice(blob: Blob | null, url: string | null) {
+    setVoice(blob && url ? { blob, url } : null);
+  }
 
-  const handlePhotoSelect = (file: File | null) => {
+  function chooseAudio(file: File | undefined) {
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setShareError('Photo must be JPG, PNG, or WebP.');
+    if (file.size > 10 * 1024 * 1024 || !['audio/mp4','audio/wav','audio/mpeg'].includes(mediaType(file, file.name))) {
+      setError('Choose an MP3, WAV or M4A file up to 10 MB.');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setShareError('Photo must be under 5 MB.');
-      return;
-    }
-    setShareError(null);
-    if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
-    setPhotoFile(file);
-    setPhotoPreviewUrl(URL.createObjectURL(file));
-    appendLog(`photo: staged (${(file.size / 1024).toFixed(0)} KB)`);
-  };
+    resetAudio(); setError(''); setTrack(file);
+  }
 
-  const clearPhoto = () => {
-    if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
-    setPhotoFile(null);
-    setPhotoPreviewUrl(null);
-  };
+  const timeOptions = () => giftDates(reveal, EXPIRY_OPTIONS.find(x => x.id === expiry)?.hours ?? 720);
 
-  const handleAudioSelect = (file: File | null) => {
-    if (!file) return;
-    if (!/\.(mp3|wav|m4a)$/i.test(file.name) && !file.type.startsWith('audio/')) {
-      setShareError('Audio must be .mp3, .wav, or .m4a.');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setShareError('Audio file must be under 10 MB.');
-      return;
-    }
-    setShareError(null);
-    if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
-    setAudioFile(file);
-    setAudioPreviewUrl(URL.createObjectURL(file));
-    appendLog(`audio: staged (${(file.size / 1024).toFixed(0)} KB)`);
-  };
+  function checkDraft() {
+    if (gardenRequested && !garden?.accepting) throw new Error('This bouquet is not accepting flowers from this link.');
+    if (!messageText) throw new Error('Write the line you want the recipient to see.');
+    if (style === 'ascii_portrait' && !primary) throw new Error('Add a photo for Photo Portrait, or pick a different style.');
+    if (secondary && !primary) throw new Error('Add the first photo before adding a second.');
+    if (pin && !/^\d{4,12}$/.test(pin)) throw new Error('Use a PIN of 4 to 12 digits.');
+    return timeOptions();
+  }
 
-  const clearAudio = () => {
-    if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
-    setAudioFile(null);
-    setAudioPreviewUrl(null);
-  };
-
-  const handleGenerateLink = async () => {
-    setIsGenerating(true);
-    setShareError(null);
-    setGeneratedSlug(null);
-    const slug = nanoid(8);
-
+  function preview() {
+    setError('');
     try {
-      let uploadedPhotoUrl: string | null = null;
-      let uploadedAudioUrl: string | null = null;
-      let uploadedVoiceUrl: string | null = null;
+      const dates = checkDraft();
+      const record: BloomShareRecord = {
+        id: 'preview', slug: 'preview', flower_type: flower, message_type: message, animation_style: style, theme,
+        recipient_name: recipient.trim() || null, sender_name: sender.trim() || null, custom_note: note.trim() || null,
+        message_phrase: messageText, message_language: languageTag, photo_url: primary?.url ?? null, photo_url_2: secondary?.url ?? null,
+        audio_url: track?.url ?? null, audio_preset: track ? null : preset || null, voice_note_url: voice?.url ?? null,
+        reveal_at: dates.revealAt, burn_after_read: burn, pin_hint: pin ? hint || null : null, expires_at: dates.expiresAt, created_at: new Date().toISOString(),
+      };
+      sessionStorage.setItem(BLOOM_PREVIEW_KEY, JSON.stringify({ record, previewPin: pin || undefined }));
+      const tab = window.open('/s?preview=1', '_blank');
+      if (!tab) throw new Error('Allow pop-ups for Bloom, then try the preview again.');
+    } catch (err) { setError((err as Error).message); }
+  }
 
-      if (photoFile) {
-        const ext = photoFile.name.split('.').pop()?.toLowerCase() || 'jpg';
-        const path = `${slug}/photo.${ext}`;
-        const { error } = await supabase.storage
-          .from('bloom-assets')
-          .upload(path, photoFile, { upsert: true, contentType: photoFile.type });
-        if (error) throw new Error(`Photo upload failed: ${error.message}`);
-        uploadedPhotoUrl = supabase.storage.from('bloom-assets').getPublicUrl(path).data.publicUrl;
-      }
-
-      if (audioFile) {
-        const ext = audioFile.name.split('.').pop()?.toLowerCase() || 'mp3';
-        const path = `${slug}/audio.${ext}`;
-        const { error } = await supabase.storage
-          .from('bloom-assets')
-          .upload(path, audioFile, { upsert: true, contentType: audioFile.type || 'audio/mpeg' });
-        if (error) throw new Error(`Audio upload failed: ${error.message}`);
-        uploadedAudioUrl = supabase.storage.from('bloom-assets').getPublicUrl(path).data.publicUrl;
-      }
-
-      if (voiceBlob) {
-        const ext = voiceBlob.type.includes('mp4') ? 'm4a' : 'webm';
-        const path = `${slug}/voice.${ext}`;
-        const { error } = await supabase.storage
-          .from('bloom-assets')
-          .upload(path, voiceBlob, { upsert: true, contentType: voiceBlob.type || 'audio/webm' });
-        if (error) throw new Error(`Voice note upload failed: ${error.message}`);
-        uploadedVoiceUrl = supabase.storage.from('bloom-assets').getPublicUrl(path).data.publicUrl;
-      }
-
-      const hours = EXPIRY_OPTIONS.find((opt) => opt.id === expiryOption)?.hours ?? 72;
-      const expiresAtIso = new Date(Date.now() + Math.min(hours, 72) * 3600 * 1000).toISOString();
-      const revealAtIso = revealAt ? new Date(revealAt).toISOString() : null;
-
-      const resp = await fetch('/api/bloom-create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          slug,
-          flower_type: 'rose',
-          message_type: messageType,
-          animation_style: mode,
-          theme: 'default',
-          recipient_name: recipientName.trim() || null,
-          sender_name: senderName.trim() || null,
-          custom_note: customNote.trim() || null,
-          photo_url: uploadedPhotoUrl,
-          audio_url: uploadedAudioUrl,
-          audio_preset: uploadedAudioUrl ? null : audioPreset,
-          voice_note_url: uploadedVoiceUrl,
-          reveal_at: revealAtIso,
-          burn_after_read: burnAfterRead,
-          pin: pinCode.trim() || null,
-          pin_hint: pinHint.trim() || null,
-          garden_id: gardenContext?.id ?? null,
-          expires_at: expiresAtIso,
-        }),
-      });
-
-      const created = await resp.json();
-      if (!resp.ok) throw new Error(created.error || 'Failed to save bloom');
-
-      setGeneratedSlug(slug);
-      setGeneratedExpiry(expiresAtIso);
-      setGeneratedToken(created.view_token || null);
-      appendLog(`share: /s/${slug} (${expiryOption})`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to generate share link';
-      setShareError(msg);
-      appendLog(`error: ${msg}`);
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
-  const handleCreateGarden = async () => {
-    setCreatingGarden(true);
-    setShareError(null);
-    const gSlug = nanoid(8);
+  async function makeGift(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    setError(''); setFeedback('');
     try {
-      const { error } = await supabase.from('bloom_gardens').insert({
-        slug: gSlug,
-        title: recipientName.trim() ? `Bouquet for ${recipientName.trim()}` : 'Group Bouquet Garden',
-        recipient_name: recipientName.trim() || null,
-        expires_at: new Date(Date.now() + 3 * 86400 * 1000).toISOString(),
-      });
-      if (error) throw new Error(error.message);
-      setCreatedGardenSlug(gSlug);
-      appendLog(`garden: /g/${gSlug}`);
-    } catch (err) {
-      setShareError(err instanceof Error ? err.message : 'Failed to create garden');
-    } finally {
-      setCreatingGarden(false);
-    }
-  };
+      const dates = checkDraft();
+      setSaving(true);
+      const slug = nanoid(20);
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      const files: { kind: MediaKind; blob: Blob; mime: string }[] = [];
+      if (primary) files.push({ kind:'photo', blob:primary.file, mime:primary.file.type });
+      if (secondary) files.push({ kind:'photo_2', blob:secondary.file, mime:secondary.file.type });
+      if (track) files.push({ kind:'audio', blob:track.file, mime:mediaType(track.file, track.file.name) });
+      if (voice) files.push({ kind:'voice_note', blob:voice.blob, mime:mediaType(voice.blob) });
+      const paths: Partial<Record<MediaKind, string>> = {};
+      let grant: string | undefined;
+      if (files.length) {
+        const prepared = await bloomRequest<Prepared>('prepare-upload', { slug, files: files.map(({ kind, blob, mime }) => ({ kind, mime, size: blob.size })) }, token);
+        grant = prepared.uploadGrant;
+        for (const upload of prepared.uploads) {
+          const local = files.find(file => file.kind === upload.kind);
+          if (!local) continue;
+          const { error: uploadError } = await supabase.storage.from(prepared.bucket).uploadToSignedUrl(upload.path, upload.token, local.blob.slice(0, local.blob.size, upload.mime), { contentType: upload.mime, cacheControl: '0' });
+          if (uploadError) throw new Error('A file did not upload. Your draft is still here; try again.');
+          paths[local.kind] = upload.path;
+        }
+        if (Object.keys(paths).length !== files.length) throw new Error('The studio did not accept every file. Your draft is still here.');
+      }
+      const result = await bloomRequest<Created>('create', {
+        slug, flower_type: flower, animation_style: style, theme, message_type: message,
+        message_phrase: messageText, message_language: languageTag, recipient_name: recipient.trim() || null, sender_name: sender.trim() || null, custom_note: note.trim() || null,
+        ...(files.length ? { media_paths: paths, uploadGrant: grant } : {}),
+        audio_preset: track ? null : preset || null, reveal_at: garden ? null : dates.revealAt,
+        ...(garden ? { garden_slug: garden.slug, invite_token: gardenInvite } : { expiry_option: expiry, burn_after_read: burn, pin: pin || null, pin_hint: pin ? hint.trim() || null : null }),
+      }, token);
+      setCreated(result);
+      setCreatedInfo({ flower, recipient, sender, garden: garden?.slug });
+      requestAnimationFrame(() => resultRef.current?.focus());
+    } catch (err) { setError((err as Error).message); }
+    finally { setSaving(false); }
+  }
 
-  const shareUrl = generatedSlug ? `https://theflowlabs.online/s/${generatedSlug}` : '';
-  const copyShareUrl = async () => {
-    if (!shareUrl) return;
-    await navigator.clipboard.writeText(shareUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
+  const shareUrl = created ? `${typeof window === 'undefined' ? 'https://www.theflowlabs.online' : window.location.origin}${createdInfo?.garden ? `/g/${createdInfo.garden}` : `/s/${created.slug}`}` : '';
+  async function copy(value: string) {
+    try { await navigator.clipboard.writeText(value); setFeedback('Copied to clipboard.'); }
+    catch { setFeedback('Select the link above and copy it manually.'); }
+  }
+  async function share() {
+    try {
+      if (navigator.share) await navigator.share({ title:'A Bloom for you', text:'I made something for you.', url: shareUrl });
+      else await copy(shareUrl);
+    } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) await copy(shareUrl); }
+  }
 
-  return (
-    <div className="relative h-[100dvh] w-full overflow-hidden bg-[#050507] text-white flex flex-col lg:flex-row">
-      {/* Live 2D High-DPI Canvas Viewport */}
-      <div className="relative flex-1 h-full min-h-[52dvh]">
-        {mode === 'classic_rose' ? (
-          <ClassicBloomCanvas
-            messageType={messageType}
-            photoUrl={photoPreviewUrl}
-            recipientName={recipientName}
-            senderName={senderName}
-            customNote={customNote}
-            progress={progress}
-            isPlaying={isPlaying}
-            getAudioEnergy={getAudioEnergy}
-            onProgressChange={setProgress}
-            onFoley={handleFoley}
-            onMetrics={setMetrics}
-            onLog={appendLog}
-            showLanguagesOverlay={languagesOpen}
-            onCloseLanguagesOverlay={() => setLanguagesOpen(false)}
-          />
-        ) : (
-          <AsciiBloomCanvas
-            mode={mode}
-            messageType={messageType}
-            theme="default"
-            photoUrl={photoPreviewUrl}
-            recipientName={recipientName}
-            senderName={senderName}
-            customNote={customNote}
-            progress={progress}
-            isPlaying={isPlaying}
-            getAudioEnergy={getAudioEnergy}
-            onProgressChange={setProgress}
-            onFoley={handleFoley}
-            onMetrics={setMetrics}
-            onLog={appendLog}
-            showLanguagesOverlay={languagesOpen}
-            onCloseLanguagesOverlay={() => setLanguagesOpen(false)}
-          />
-        )}
-
-        {/* Top HUD */}
-        <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/10 bg-[#0c0c10]/80 backdrop-blur-md px-3 py-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-            <span className="text-[11px] sm:text-xs font-mono tracking-wider text-white/90">BLOOM</span>
-            <span className="hidden sm:inline text-[11px] font-mono text-white/45">
-              {presetMeta.phrases.length} langs · {metrics.fps} fps
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setPanelOpen((v) => !v)}
-            className="pointer-events-auto lg:hidden flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0c0c10]/85 backdrop-blur-md px-3 py-1.5 text-[11px] font-mono text-white/90"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            {panelOpen ? 'Full View' : 'Customize'}
-          </button>
-
-          <div className="pointer-events-auto flex items-center gap-1 overflow-x-auto max-w-full rounded-full border border-white/10 bg-[#0c0c10]/78 backdrop-blur-md p-1 order-3 sm:order-2">
-            {BLOOM_PHASES.map((phase) => {
-              const active = currentPhase === phase.id;
-              return (
-                <button
-                  key={phase.id}
-                  type="button"
-                  onClick={() => {
-                    setProgress(phase.start + 0.01);
-                    setIsPlaying(true);
-                  }}
-                  className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] sm:text-[11px] font-mono uppercase tracking-wider transition ${
-                    active ? 'bg-white text-[#050507] font-semibold' : 'text-white/55 hover:text-white'
-                  }`}
-                >
-                  {phase.label}
-                </button>
-              );
-            })}
-          </div>
+  return <div className="bloom-studio">
+    <header className="bloom-mast"><a className="bloom-signature" href="/bloom"><Flower2 aria-hidden="true" size={21} strokeWidth={1.35}/>Bloom<span> / Gift Studio</span></a><nav aria-label="Bloom"><a href="/g?host=1">Group bouquet <ArrowUpRight size={14} aria-hidden="true"/></a><button type="button" onClick={() => setInbox(!inbox)} aria-expanded={inbox}><Mail size={16} aria-hidden="true"/> Sender inbox</button></nav></header>
+    {inbox && <SenderInbox legacyToken={tracker} onClose={() => setInbox(false)}/>}
+    <div className={`bloom-workbench${expanded ? ' bloom-expanded' : ''}`}>
+      <section className="bloom-preview" aria-label="Live gift preview">
+        <div className="bloom-preview-top"><span>{style === 'botanical' || style === 'constellation' ? FLOWERS[flower].name : STYLE_OPTIONS.find(item => item.id === style)?.label}</span><button type="button" onClick={() => setExpanded(!expanded)} aria-pressed={expanded}><Expand size={15} aria-hidden="true"/>{expanded ? 'Back to studio' : 'Expand preview'}</button></div>
+        <div className="bloom-stage" data-theme={theme}>
+          {style === 'botanical' ? <BotanicalCanvas flowerType={flower} theme={theme} progress={progress} isPlaying={false} className="bloom-renderer"/>
+            : style === 'constellation' ? <Constellation animationStyle="constellation" flowerType={flower} messageType={message} theme={theme} progress={progress} isPlaying={false} showOverlays={false} className="bloom-renderer"/>
+            : style === 'ascii_portrait' && !primary ? <div className="bloom-stage-loading"><ImagePlus aria-hidden="true" size={43} strokeWidth={1.2}/><span>Add a photo to see your portrait here.</span><a href="#bloom-media">Go to photos <ArrowDownRight size={14} aria-hidden="true"/></a></div>
+            : <Characters mode={style === 'ascii_portrait' || style === 'ascii_heart' ? style : 'ascii_letter'} messageType={message} theme={theme} progress={progress} isPlaying={playing && !reduce} onProgressChange={setProgress} photoUrl={primary?.url} className="bloom-renderer"/>}
         </div>
-
-        {/* Optional Collapsible Code Telemetry Strip (positioned clear of captions) */}
-        {terminalOpen && (
-          <div className="absolute bottom-[4.75rem] left-3 sm:left-4 z-20 max-w-xs sm:max-w-sm rounded-xl border border-white/10 bg-[#0a0a0d]/90 backdrop-blur-md p-2.5 font-mono text-[10px] shadow-xl space-y-1">
-            <div className="flex items-center justify-between text-white/45 border-b border-white/10 pb-1">
-              <span>mode: {mode}</span>
-              <span className="text-emerald-300/90">
-                {metrics.fps} fps · {metrics.particles} pts
-              </span>
-            </div>
-            <div className="text-emerald-300/80 truncate">
-              phase: <span className="text-white">{currentPhase}</span> ({Math.round(progress * 100)}%)
-            </div>
-            {logs.slice(-1).map((line, i) => (
-              <div key={i} className="truncate text-white/45">
-                {line}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Bottom Playback Bar */}
-        <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 right-3 sm:bottom-4 sm:left-4 sm:right-4 z-20 pointer-events-none">
-          <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-white/10 bg-[#0c0c10]/80 backdrop-blur-md px-3 py-2">
-            <button
-              type="button"
-              onClick={() => setIsPlaying((p) => !p)}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition"
-            >
-              {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setProgress(0);
-                setIsPlaying(true);
-              }}
-              aria-label="Replay"
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-white/75 hover:text-white transition"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-
-            <input
-              type="range"
-              min={0}
-              max={1000}
-              value={Math.round(progress * 1000)}
-              onChange={(e) => {
-                setIsPlaying(false);
-                setProgress(Number(e.target.value) / 1000);
-              }}
-              className="flex-1 accent-rose-400 h-1 bg-white/15 rounded-lg cursor-pointer"
-            />
-
-            <span className="text-[11px] font-mono text-white/55 w-10 text-right">
-              {Math.round(progress * 100)}%
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setLanguagesOpen((v) => !v)}
-              aria-label="Tap to listen in 32 languages"
-              title="Tap to listen (32 Languages)"
-              className={`p-1.5 rounded-lg transition ${
-                languagesOpen ? 'bg-white text-[#050507]' : 'bg-white/5 text-white/65 hover:text-white'
-              }`}
-            >
-              <Languages className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleAudioPreview}
-              aria-label={isAudioPlaying ? 'Mute audio' : 'Play ambient audio'}
-              className={`p-1.5 rounded-lg transition ${
-                isAudioPlaying ? 'bg-rose-500/25 text-rose-300' : 'bg-white/5 text-white/65 hover:text-white'
-              }`}
-            >
-              {isAudioPlaying ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTerminalOpen((t) => !t)}
-              aria-label="Toggle telemetry bar"
-              className={`p-1.5 rounded-lg transition ${
-                terminalOpen ? 'bg-white/15 text-white' : 'bg-white/5 text-white/65 hover:text-white'
-              }`}
-            >
-              <Terminal className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Minimal Right / Mobile Bottom Configuration Sidebar */}
-      {panelOpen && (
-        <aside className="relative w-full lg:w-[390px] xl:w-[410px] max-h-[50dvh] lg:max-h-full border-t lg:border-t-0 lg:border-l border-white/10 bg-[#0a0a0e]/96 backdrop-blur-xl flex flex-col z-30 rounded-t-3xl lg:rounded-none shadow-2xl">
-          <div className="lg:hidden flex justify-center pt-2.5">
-            <span className="w-10 h-1 rounded-full bg-white/20" />
-          </div>
-
-          {/* Scrollable controls container with pb-24 so Advanced Options clears sticky CTA */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-5 pt-4 pb-24 space-y-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h1 className="text-base font-semibold tracking-tight text-white">Bloom Studio</h1>
-                <p className="text-xs text-white/50">Classic velvet rose & ASCII art</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPanelOpen(false)}
-                className="lg:hidden p-1.5 rounded-lg bg-white/5 text-white/60"
-              >
-                <ChevronDown className="w-4 h-4" />
-              </button>
-            </div>
-
-            {gardenContext && (
-              <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-100">
-                Adding to <span className="font-semibold">{gardenContext.title || 'Group Garden'}</span>
-              </div>
-            )}
-
-            {/* 1 · Style */}
-            <div>
-              <label className="block text-[11px] font-mono uppercase tracking-[0.18em] text-white/50 mb-2">
-                1 · Style
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {STYLE_OPTIONS.map((style) => {
-                  const active = mode === style.id;
-                  const hint =
-                    style.id === 'ascii_heart'
-                      ? `Heart + ${presetMeta.phrases.length} langs`
-                      : style.hint;
-                  return (
-                    <button
-                      key={style.id}
-                      type="button"
-                      onClick={() => {
-                        setMode(style.id);
-                        setProgress(0);
-                        setIsPlaying(true);
-                      }}
-                      className={`text-left rounded-xl border px-2.5 py-2.5 transition ${
-                        active
-                          ? 'border-white/70 bg-white text-[#050507] shadow-[0_0_20px_rgba(255,255,255,0.12)]'
-                          : 'border-white/10 bg-white/[0.02] text-white/75 hover:border-white/25 hover:text-white'
-                      }`}
-                    >
-                      <p className="text-[11px] font-semibold truncate">{style.label}</p>
-                      <p className={`text-[9px] truncate mt-0.5 ${active ? 'text-[#050507]/65' : 'text-white/45'}`}>
-                        {hint}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 2 · Message */}
-            <div>
-              <label className="block text-[11px] font-mono uppercase tracking-[0.18em] text-white/50 mb-2">
-                2 · Message
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(Object.keys(MESSAGE_PRESETS) as MessageType[]).map((key) => {
-                  const m = MESSAGE_PRESETS[key];
-                  const selected = messageType === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setMessageType(key)}
-                      className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                        selected
-                          ? 'border-white/70 bg-white text-[#050507]'
-                          : 'border-white/10 bg-white/[0.02] text-white/70 hover:border-white/25 hover:text-white'
-                      }`}
-                    >
-                      {m.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 3 · Personalize */}
-            <div className="space-y-2.5">
-              <label className="block text-[11px] font-mono uppercase tracking-[0.18em] text-white/50">
-                3 · Personalize
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  placeholder="For (Recipient)"
-                  maxLength={40}
-                  value={recipientName}
-                  onChange={(e) => setRecipientName(e.target.value)}
-                  className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 sm:py-2 text-base sm:text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
-                />
-                <input
-                  type="text"
-                  placeholder="From (Sender)"
-                  maxLength={40}
-                  value={senderName}
-                  onChange={(e) => setSenderName(e.target.value)}
-                  className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 sm:py-2 text-base sm:text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
-                />
-              </div>
-              <div className="relative">
-                <textarea
-                  placeholder="Personal note (optional, max 160 chars)..."
-                  maxLength={160}
-                  rows={2}
-                  value={customNote}
-                  onChange={(e) => setCustomNote(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 sm:py-2 text-base sm:text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30 resize-none"
-                />
-                <span className="absolute bottom-2 right-2.5 text-[10px] font-mono text-white/35">
-                  {customNote.length}/160
-                </span>
-              </div>
-            </div>
-
-            {/* 4 · Photo & Voice/Audio */}
-            <div className="space-y-3">
-              <label className="block text-[11px] font-mono uppercase tracking-[0.18em] text-white/50">
-                4 · Photo & Voice/Audio
-              </label>
-
-              {photoPreviewUrl ? (
-                <div className="flex items-center justify-between rounded-xl border border-white/15 bg-white/[0.04] p-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <img
-                      src={photoPreviewUrl}
-                      alt="Uploaded preview"
-                      className="w-9 h-9 rounded-lg object-cover border border-white/10"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs text-white truncate">{photoFile?.name}</p>
-                      <p className="text-[10px] font-mono text-white/45">High-density ASCII ready</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={clearPhoto}
-                    className="p-1.5 rounded-lg text-white/50 hover:text-white hover:bg-white/10"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <label
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    handlePhotoSelect(e.dataTransfer.files?.[0] ?? null);
-                  }}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-white/[0.02] hover:border-white/30 px-3 py-3 text-xs text-white/60 cursor-pointer transition"
-                >
-                  <ImageIcon className="w-4 h-4 text-white/45" />
-                  <span>
-                    {mode === 'ascii_portrait'
-                      ? 'Upload eyes or portrait photo (5 MB)'
-                      : mode === 'classic_rose'
-                        ? 'Real photo reveal (JPG/PNG/WebP, 5 MB)'
-                        : 'Optional photo (JPG/PNG/WebP, 5 MB)'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="hidden"
-                    onChange={(e) => handlePhotoSelect(e.target.files?.[0] ?? null)}
-                  />
-                </label>
-              )}
-
-              {audioPreviewUrl ? (
-                <div className="flex items-center justify-between rounded-xl border border-white/15 bg-white/[0.04] p-2.5">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Music className="w-4 h-4 text-rose-300 shrink-0" />
-                    <span className="text-xs text-white truncate">{audioFile?.name}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={clearAudio}
-                    className="p-1.5 rounded-lg text-white/50 hover:text-white hover:bg-white/10"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {AUDIO_PRESETS.map((ap) => (
-                      <button
-                        key={ap.id}
-                        type="button"
-                        onClick={() => setAudioPreset(ap.id)}
-                        className={`rounded-xl border px-2 py-2 text-[11px] font-medium transition ${
-                          audioPreset === ap.id
-                            ? 'border-white/70 bg-white text-[#050507]'
-                            : 'border-white/10 bg-white/[0.02] text-white/60 hover:text-white'
-                        }`}
-                      >
-                        {ap.name}
-                      </button>
-                    ))}
-                  </div>
-                  <label className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.02] hover:border-white/25 py-2 text-[11px] text-white/55 cursor-pointer transition">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Upload .mp3 / .wav / .m4a (10 MB)</span>
-                    <input
-                      type="file"
-                      accept="audio/mpeg,audio/wav,audio/mp4,.mp3,.wav,.m4a"
-                      className="hidden"
-                      onChange={(e) => handleAudioSelect(e.target.files?.[0] ?? null)}
-                    />
-                  </label>
-                  <VoiceRecorder
-                    existingUrl={voicePreviewUrl}
-                    onRecorded={(blob, url) => {
-                      setVoiceBlob(blob);
-                      setVoicePreviewUrl(url);
-                      if (blob) {
-                        appendLog(`voice: whisper (${(blob.size / 1024).toFixed(0)} KB)`);
-                      }
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* Advanced Options Accordion (clears sticky CTA cleanly via pb-24!) */}
-            <div className="rounded-xl border border-white/10 bg-white/[0.02] overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setAdvancedOpen((v) => !v)}
-                className="w-full flex items-center justify-between px-3.5 py-2.5 text-[11px] font-mono uppercase tracking-[0.16em] text-white/70 hover:text-white transition"
-              >
-                <span>Advanced Options</span>
-                {advancedOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              </button>
-
-              {advancedOpen && (
-                <div className="px-3.5 pb-3.5 pt-2 space-y-3 border-t border-white/8">
-                  <div>
-                    <label className="block text-[10px] font-mono uppercase tracking-[0.16em] text-white/45 mb-1.5">
-                      Auto-Delete After (3 Days Max)
-                    </label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {EXPIRY_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setExpiryOption(opt.id)}
-                          className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
-                            expiryOption === opt.id
-                              ? 'border-white/70 bg-white text-[#050507]'
-                              : 'border-white/10 bg-[#050507] text-white/60 hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.16em] text-white/45">
-                      <Lock className="w-3 h-3" />
-                      <span>PIN / Date Lock & Scheduled Unlock</span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        placeholder="PIN (e.g. 1402)"
-                        maxLength={12}
-                        value={pinCode}
-                        onChange={(e) => setPinCode(e.target.value)}
-                        className="rounded-lg border border-white/10 bg-[#050507] px-2.5 py-1.5 text-base sm:text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-white/30"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Hint (optional)"
-                        maxLength={80}
-                        value={pinHint}
-                        onChange={(e) => setPinHint(e.target.value)}
-                        className="rounded-lg border border-white/10 bg-[#050507] px-2.5 py-1.5 text-base sm:text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-white/30"
-                      />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Clock className="w-3.5 h-3.5 text-white/40 shrink-0" />
-                      <input
-                        type="datetime-local"
-                        value={revealAt}
-                        onChange={(e) => setRevealAt(e.target.value)}
-                        style={{ colorScheme: 'dark' }}
-                        className="flex-1 rounded-lg border border-white/10 bg-[#050507] px-2.5 py-1.5 text-[11px] text-white/85 focus:outline-none focus:border-white/30"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={burnAfterRead}
-                      onClick={() => setBurnAfterRead((v) => !v)}
-                      className="w-full flex items-center justify-between pt-1 text-left"
-                    >
-                      <span className="flex items-center gap-1.5 text-[11px] text-white/75">
-                        <Flame className="w-3.5 h-3.5 text-amber-400" />
-                        Burn after reading (one-time bloom)
-                      </span>
-                      <span
-                        className={`w-4 h-4 rounded border flex items-center justify-center transition ${
-                          burnAfterRead
-                            ? 'border-rose-400 bg-rose-500/30 text-rose-200'
-                            : 'border-white/20 bg-[#050507]'
-                        }`}
-                      >
-                        {burnAfterRead && <Check className="w-3 h-3" />}
-                      </span>
-                    </button>
-                  </div>
-
-                  {!gardenContext && (
-                    <div className="pt-2 border-t border-white/8">
-                      {createdGardenSlug ? (
-                        <div className="rounded-lg border border-white/15 bg-[#050507] p-2.5 space-y-1 text-[11px] font-mono">
-                          <p className="text-white/85">Group Garden Created!</p>
-                          <a
-                            href={`/g/${createdGardenSlug}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="block text-emerald-300 hover:underline truncate"
-                          >
-                            View: /g/{createdGardenSlug}
-                          </a>
-                          <a
-                            href={`/bloom?garden=${createdGardenSlug}`}
-                            className="block text-white/60 hover:text-white truncate"
-                          >
-                            Invite: /bloom?garden={createdGardenSlug}
-                          </a>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleCreateGarden()}
-                          disabled={creatingGarden}
-                          className="w-full rounded-lg border border-white/12 bg-[#050507] hover:bg-white/[0.06] disabled:opacity-50 py-2 text-[11px] font-mono text-white/75 hover:text-white transition"
-                        >
-                          {creatingGarden ? 'Creating Garden...' : 'Start a Group Bouquet Garden →'}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {shareError && (
-              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-                {shareError}
-              </div>
-            )}
-
-            {generatedSlug && (
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-mono uppercase tracking-wider text-emerald-300">
-                    Bloom Link Ready
-                  </p>
-                  {generatedExpiry && (
-                    <span className="text-[10px] font-mono text-white/45">
-                      Expires {new Date(generatedExpiry).toLocaleDateString()}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    readOnly
-                    value={shareUrl}
-                    className="flex-1 rounded-lg border border-white/10 bg-[#050507] px-2.5 py-1.5 text-xs font-mono text-white/90 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={copyShareUrl}
-                    className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition"
-                    title="Copy link"
-                  >
-                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowGiftCard(true)}
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 py-2 text-xs text-white transition"
-                  >
-                    <QrCode className="w-3.5 h-3.5" />
-                    <span>QR Card</span>
-                  </button>
-                  <a
-                    href={`/s/${generatedSlug}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 py-2 text-xs text-white transition"
-                  >
-                    <span>Preview</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                </div>
-                {generatedToken && (
-                  <a
-                    href={`/bloom?status=${generatedToken}`}
-                    className="block text-center text-[10px] font-mono text-white/55 hover:text-white pt-1 transition"
-                  >
-                    Save private reaction tracker link →
-                  </a>
-                )}
-                {gardenContext && (
-                  <a
-                    href={`/g/${gardenContext.slug}`}
-                    className="block text-center text-[10px] font-mono text-rose-200 hover:underline pt-1"
-                  >
-                    View Group Bouquet Garden →
-                  </a>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Sticky Bottom Footer CTA */}
-          <div className="absolute bottom-0 inset-x-0 px-4 sm:px-5 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] bg-[#0a0a0e]/95 backdrop-blur-xl border-t border-white/10">
-            <button
-              type="button"
-              onClick={handleGenerateLink}
-              disabled={isGenerating}
-              className="w-full rounded-xl bg-white text-[#050507] hover:bg-white/90 disabled:opacity-50 font-semibold text-xs py-3 px-4 transition flex items-center justify-center gap-2 shadow-lg"
-            >
-              <Sparkles className="w-4 h-4" />
-              {isGenerating ? 'Packaging Bloom...' : 'Generate Share Link'}
-            </button>
-          </div>
-        </aside>
-      )}
-
-      {!panelOpen && (
-        <button
-          type="button"
-          onClick={() => setPanelOpen(true)}
-          className="hidden lg:flex fixed bottom-5 right-5 z-30 items-center gap-2 rounded-full border border-white/15 bg-[#0c0c10]/85 backdrop-blur-md px-4 py-2 text-xs font-mono text-white shadow-xl"
-        >
-          <ChevronUp className="w-3.5 h-3.5" />
-          Open Studio
-        </button>
-      )}
-
-      {showGiftCard && generatedSlug && (
-        <GiftCardModal
-          shareUrl={shareUrl}
-          flowerType="rose"
-          recipientName={recipientName.trim() || undefined}
-          senderName={senderName.trim() || undefined}
-          expiresAt={generatedExpiry}
-          onClose={() => setShowGiftCard(false)}
-        />
-      )}
-
-      {(statusData || statusError) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0c0c10] p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-white">Bloom Status & Reactions</h2>
-              <button
-                type="button"
-                onClick={() => {
-                  setStatusData(null);
-                  setStatusError(null);
-                }}
-                className="p-1 rounded-lg bg-white/5 text-white/60 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            {statusError ? (
-              <p className="text-xs text-rose-300">{statusError}</p>
-            ) : (
-              statusData && (
-                <div className="space-y-3 text-xs">
-                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-1 font-mono text-[11px] text-white/70">
-                    <p>Slug: /s/{statusData.share.slug}</p>
-                    <p>For: {statusData.share.recipient_name || 'Someone special'}</p>
-                    <p>Expires: {new Date(statusData.share.expires_at).toLocaleString()}</p>
-                  </div>
-                  <div className="space-y-2">
-                    <p className="text-[11px] font-mono uppercase tracking-wider text-white/45">
-                      Reactions ({statusData.reactions.length})
-                    </p>
-                    {statusData.reactions.length === 0 ? (
-                      <p className="text-xs text-white/45">No spark sent back yet.</p>
-                    ) : (
-                      statusData.reactions.map((r) => (
-                        <div key={r.id} className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
-                          <span className="text-base mr-2">{r.emoji}</span>
-                          <span className="text-white/85">{r.reply_note || 'Sent a spark'}</span>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              )
-            )}
-          </div>
-        </div>
-      )}
+        <div className="bloom-proof"><div><span>{recipient.trim() ? `For ${recipient.trim()}` : 'A Bloom for someone'}</span><p lang={languageTag ?? undefined} dir="auto">{messageText || 'Your words go here.'}</p></div><div className="bloom-scrub"><button type="button" aria-label={playing ? 'Pause animation' : 'Play animation'} onClick={() => { if (reduce) { scrub(progress >= .65 ? 0 : .68); return; } if (!playing && progress >= .68) setProgress(0); setPlaying(!playing); }}>{playing ? <Pause size={16}/> : <Play size={16}/>}</button><button type="button" aria-label="Reset to bud" onClick={() => scrub(0)}><RotateCcw size={15}/></button><label><span className="bloom-visually-hidden">Flower animation position</span><input type="range" min={0} max={1000} value={Math.round(progress * 1000)} onChange={event => scrub(Number(event.target.value) / 1000)}/></label></div></div>
+        <div className="bloom-chapters" aria-label="Preview stages">{chapters.map(([label, point]) => <button key={label} aria-pressed={Math.abs(progress-point) < .05} type="button" onClick={() => scrub(point)}>{label}</button>)}</div>
+      </section>
+      <form className="bloom-editor" onSubmit={makeGift}>
+        <div className="bloom-editor-intro"><h1>{garden ? 'Add your flower.' : 'Make a Bloom.'}</h1><p>{garden ? <>Contribute to this bouquet{garden.reveal_at ? `, opening ${dateLabel(garden.reveal_at)}` : ''}.</> : 'Pick a flower, leave a few words, and send something they can open.'}</p></div>
+        <fieldset disabled={saving}>
+          <Group title="Choose a flower" number="1">
+            <div className="bloom-flower-grid">{(Object.keys(FLOWERS) as FlowerType[]).map(id => <button type="button" key={id} aria-pressed={flower === id && style === 'botanical'} onClick={() => { setFlower(id); setStyle('botanical'); scrub(.68); }}><span className={`bloom-petal bloom-petal-${id}`} aria-hidden="true"/><span>{FLOWERS[id].name}<small>{flowerCopy[id]}</small></span></button>)}</div>
+            <div className="bloom-style-list" aria-label="Other visual styles">{STYLE_OPTIONS.filter(item => item.id !== 'botanical').map(item => <button key={item.id} type="button" aria-pressed={style === item.id} title={item.hint} onClick={() => { setStyle(item.id); scrub(item.id === 'ascii_letter' ? 0 : .68); }}>{item.shortLabel}</button>)}</div>
+            <div className="bloom-theme-list" aria-label="Mood">{Object.values(BLOOM_THEMES).map(mood => <button type="button" title={mood.name} key={mood.id} aria-pressed={theme === mood.id} onClick={() => setTheme(mood.id)}><i aria-hidden="true" style={{ background: mood.swatch }}/>{mood.name}</button>)}</div>
+          </Group>
+          <Group title="Say something" number="2">
+            <div className="bloom-occasions" aria-label="Occasion">{occasionOrder.map(id => <button type="button" key={id} aria-pressed={message === id} onClick={() => { setMessage(id); setPhrase(''); setLanguage(''); }}>{MESSAGE_PRESETS[id].shortLabel}</button>)}</div>
+            <div className="bloom-two"><Field label="To"><input value={recipient} onChange={event => setRecipient(event.target.value)} maxLength={40} placeholder="Their name" autoComplete="off"/></Field><Field label="From"><input value={sender} onChange={event => setSender(event.target.value)} maxLength={40} placeholder="Your name" autoComplete="off"/></Field></div>
+            <div className="bloom-two bloom-language-row"><Field label="Greeting"><input value={phrase} maxLength={120} onChange={event => setPhrase(event.target.value)} placeholder={message === 'custom' ? 'Write your greeting' : selectedPhrase?.text} dir="auto"/></Field><Field label="Language"><select value={language} onChange={event => setLanguage(event.target.value)}><option value="">English</option>{(message === 'custom' ? Object.keys(LANG_TO_BCP47) : [...new Set(presetInfo.phrases.map(p => p.lang))]).filter(l => l !== 'English').map(l => <option key={l}>{l}</option>)}</select></Field></div>
+            <Field label="A note for them"><textarea value={note} onChange={event => setNote(event.target.value)} maxLength={160} rows={3} placeholder="A detail only the two of you would know." dir="auto"/><small className="bloom-note-count">{note.length}/160</small></Field>
+          </Group>
+          <Group title="Make it theirs" number="3">
+            <div id="bloom-media" className="bloom-media"><PhotoPrep label="First photo" file={primary?.file ?? null} onChange={setPrimary}/><PhotoPrep label="Second photo · before and after" file={secondary?.file ?? null} onChange={setSecondary}/></div>
+            <div className="bloom-audio-row"><Field label="Background sound"><select value={preset} onChange={event => { resetAudio(); setPreset(event.target.value as AudioPreset | ''); }}><option value="">No background sound</option>{AUDIO_PRESETS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field><button type="button" className="bloom-outline" disabled={!preset && !track} onClick={toggleAudio}><Volume2 size={15} aria-hidden="true"/>{listening ? 'Stop' : 'Listen'}</button></div>
+            <div className="bloom-file-row"><label className="bloom-upload"><AudioLines size={17} aria-hidden="true"/> {track ? track.file.name : 'Add your own audio'}<input type="file" accept="audio/mpeg,audio/wav,audio/mp4,.mp3,.wav,.m4a" onChange={event => { chooseAudio(event.target.files?.[0]); event.target.value = ''; }}/></label>{track && <button className="bloom-plain" type="button" onClick={() => { resetAudio(); setTrack(null); }}>Remove audio</button>}</div>
+            <VoiceRecorder onRecorded={onVoice} existingUrl={voice?.url ?? null}/>
+          </Group>
+          {!garden && <details className="bloom-delivery"><summary>Delivery & privacy <ChevronDown size={17} aria-hidden="true"/></summary><div>
+            <div className="bloom-two"><Field label="Open on" help="Uses the time zone on this device."><input type="datetime-local" value={reveal} onChange={event => setReveal(event.target.value)}/></Field><Field label="Link stays open for" help="Starts when the gift is ready to open."><select value={expiry} onChange={event => setExpiry(event.target.value as ExpiryOption)}>{EXPIRY_OPTIONS.map(entry => <option key={entry.id} value={entry.id}>{entry.label}</option>)}</select></Field></div>
+            <div className="bloom-two"><Field label="PIN (optional)"><input inputMode="numeric" maxLength={12} autoComplete="off" value={pin} onChange={event => setPin(event.target.value.replace(/\D/g,''))} placeholder="4–12 digits"/></Field><Field label="PIN hint"><input maxLength={80} disabled={!pin} value={hint} onChange={event => setHint(event.target.value)} placeholder="A clue only they’d know"/></Field></div>
+            <label className="bloom-check"><input type="checkbox" checked={burn} onChange={event => setBurn(event.target.checked)}/><span>Open once <small>The recipient can finish the gift in that visit. The link won’t open a second time.</small></span></label>
+          </div></details>}
+          {error && <p className="bloom-alert" role="alert">{error}</p>}
+          {gardenRequested && !garden?.accepting && <p className="bloom-alert" role="alert">This bouquet isn’t accepting flowers from this link.</p>}
+          <div className="bloom-editor-actions"><button type="button" className="bloom-outline" onClick={preview}>Preview as recipient <ArrowUpRight size={15} aria-hidden="true"/></button><button type="submit" className="bloom-primary" disabled={gardenRequested && !garden?.accepting}><Gift size={17} aria-hidden="true"/>{saving ? 'Preparing your gift…' : garden ? 'Add to bouquet' : 'Create share link'}</button></div>
+        </fieldset>
+        {created && createdInfo && <div ref={resultRef} tabIndex={-1} className="bloom-share-result"><h2>{createdInfo.garden ? 'Your flower is in the bouquet.' : 'Your Bloom is ready.'}</h2><p>{createdInfo.garden ? 'The recipient can open the bouquet at its scheduled time.' : `The link is available until ${dateLabel(created.expires_at)}.`}</p>
+          {!createdInfo.garden && <><label className="bloom-field"><span>Gift link</span><input readOnly value={shareUrl} onFocus={event => event.currentTarget.select()}/></label><div className="bloom-share-actions"><button type="button" onClick={() => void share()}><Send size={16} aria-hidden="true"/> Share</button><button type="button" onClick={() => void copy(shareUrl)}><Copy size={16} aria-hidden="true"/> Copy</button><a href={whatsappShare(shareUrl, 'I made a Bloom for you.')} target="_blank" rel="noreferrer">WhatsApp <ArrowUpRight size={13} aria-hidden="true"/></a><a href={telegramShare(shareUrl, 'I made a Bloom for you.')} target="_blank" rel="noreferrer">Telegram <ArrowUpRight size={13} aria-hidden="true"/></a><button type="button" onClick={() => setCardOpen(true)}><QrCode size={16} aria-hidden="true"/> Print or download card</button></div><small>For an Instagram Story, download the QR card and upload it to your Story.</small></>}
+          {createdInfo.garden && <a className="bloom-outline" href={shareUrl}>View bouquet <ArrowUpRight size={15} aria-hidden="true"/></a>}
+          {created.view_token && !created.bookmarked && <button type="button" className="bloom-plain" onClick={() => { setTracker(created.view_token!); setInbox(true); }}>Save to sender inbox</button>}
+          {feedback && <p role="status"><Check size={14} aria-hidden="true"/> {feedback}</p>}
+        </div>}
+      </form>
     </div>
-  );
+    <footer className="bloom-foot"><span>Bloom by The Flow Labs</span><a href="/">Back to The Flow Labs <ArrowUpRight size={13} aria-hidden="true"/></a></footer>
+    {cardOpen && created && createdInfo && <GiftCardModal shareUrl={shareUrl} flowerType={createdInfo.flower} recipientName={createdInfo.recipient} senderName={createdInfo.sender} expiresAt={created.expires_at} onClose={() => setCardOpen(false)}/>}
+  </div>;
 }

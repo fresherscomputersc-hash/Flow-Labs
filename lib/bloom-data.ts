@@ -1,6 +1,7 @@
 export type FlowerType = 'rose' | 'sunflower' | 'lotus' | 'sakura';
-export type MessageType = 'love' | 'sorry' | 'miss_you' | 'thank_you';
+export type MessageType = 'love' | 'sorry' | 'miss_you' | 'thank_you' | 'birthday' | 'anniversary' | 'congrats' | 'get_well' | 'custom';
 export type AnimationStyle =
+  | 'botanical'
   | 'classic_rose'
   | 'typographic'
   | 'constellation'
@@ -26,17 +27,18 @@ export function normalizeToAsciiMode(style: AnimationStyle | string | null | und
 }
 
 export interface StyleOptionMeta {
-  id: 'classic_rose' | AsciiMode;
+  id: AnimationStyle;
   label: string;
   shortLabel: string;
   hint: string;
 }
 
 export const STYLE_OPTIONS: StyleOptionMeta[] = [
-  { id: 'classic_rose', label: 'Classic Rose', shortLabel: 'Classic Rose', hint: '32-lang rose + real photo' },
-  { id: 'ascii_letter', label: 'Letter → Rose', shortLabel: 'Letter → Rose', hint: 'ASCII envelope & rose' },
-  { id: 'ascii_heart', label: 'Heart Morph', shortLabel: 'Heart Morph', hint: 'ASCII heart + 32 langs' },
-  { id: 'ascii_portrait', label: 'Photo Portrait', shortLabel: 'Photo Portrait', hint: 'Photo to crisp ASCII' },
+  { id: 'botanical', label: 'Botanical', shortLabel: 'Botanical', hint: 'A flower unfolding petal by petal' },
+  { id: 'ascii_letter', label: 'Letter to Rose', shortLabel: 'Letter', hint: 'An envelope opens into a digital rose' },
+  { id: 'ascii_heart', label: 'Heart Morph', shortLabel: 'Heart', hint: 'A heart drawn from characters' },
+  { id: 'ascii_portrait', label: 'Photo Portrait', shortLabel: 'Portrait', hint: 'Your photo turns into a character print' },
+  { id: 'constellation', label: 'Constellation', shortLabel: 'Constellation', hint: 'A flower traced in starlight' },
 ];
 export type AudioPreset = 'velvet_pad' | 'celestial_chime' | 'sakura_drone';
 export type BloomPhase = 'bud' | 'stem' | 'bloom' | 'read' | 'finale';
@@ -113,6 +115,24 @@ export const LANG_TO_BCP47: Record<string, string> = {
   German: 'de-DE',
   Russian: 'ru-RU',
   Urdu: 'ur-PK',
+  Italian: 'it-IT',
+  Portuguese: 'pt-BR',
+  Mandarin: 'zh-CN',
+  Thai: 'th-TH',
+  Vietnamese: 'vi-VN',
+  Turkish: 'tr-TR',
+  Greek: 'el-GR',
+  Dutch: 'nl-NL',
+  Swedish: 'sv-SE',
+  Polish: 'pl-PL',
+  Marathi: 'mr-IN',
+  Gujarati: 'gu-IN',
+  Kannada: 'kn-IN',
+  Malayalam: 'ml-IN',
+  Punjabi: 'pa-IN',
+  Indonesian: 'id-ID',
+  Tagalog: 'fil-PH',
+  Swahili: 'sw-KE',
 };
 
 export interface BloomShareRecord {
@@ -125,6 +145,8 @@ export interface BloomShareRecord {
   recipient_name: string | null;
   sender_name: string | null;
   custom_note: string | null;
+  message_phrase?: string | null;
+  message_language?: string | null;
   photo_url: string | null;
   photo_url_2?: string | null;
   audio_url: string | null;
@@ -142,14 +164,15 @@ export interface BloomShareRecord {
   created_at: string;
 }
 
-export type ExpiryOption = '24h' | '48h' | '72h';
+export type ExpiryOption = '24h' | '48h' | '7d' | '30d';
 
-export const MAX_BLOOM_EXPIRY_HOURS = 72; // 3 days maximum
+export const MAX_BLOOM_EXPIRY_HOURS = 720;
 
 export const EXPIRY_OPTIONS: { id: ExpiryOption; label: string; hours: number }[] = [
-  { id: '24h', label: '24 Hours', hours: 24 },
-  { id: '48h', label: '2 Days', hours: 48 },
-  { id: '72h', label: '3 Days (Max)', hours: 72 },
+  { id: '24h', label: '24 hours', hours: 24 },
+  { id: '48h', label: '2 days', hours: 48 },
+  { id: '7d', label: '7 days', hours: 168 },
+  { id: '30d', label: '30 days', hours: 720 },
 ];
 
 export interface FlowerMeta {
@@ -210,7 +233,17 @@ export interface MessagePresetMeta {
   phrases: PhraseEntry[];
 }
 
+const occasion = (id: MessageType, shortLabel: string, english: string, hindi?: string, odia?: string): MessagePresetMeta => ({
+  id, shortLabel, label: english, finaleQuote: english,
+  phrases: [{ text: english, lang: 'English', english }, ...(hindi ? [{ text: hindi, lang: 'Hindi', english }] : []), ...(odia ? [{ text: odia, lang: 'Odia', english }] : [])],
+});
+
 export const MESSAGE_PRESETS: Record<MessageType, MessagePresetMeta> = {
+  birthday: occasion('birthday', 'Birthday', 'Happy birthday!', 'जन्मदिन मुबारक हो!', 'ଜନ୍ମଦିନର ଶୁଭେଚ୍ଛା!'),
+  anniversary: occasion('anniversary', 'Anniversary', 'Happy anniversary!', 'सालगिरह मुबारक हो!', 'ବାର୍ଷିକୀର ଶୁଭେଚ୍ଛା!'),
+  congrats: occasion('congrats', 'Congratulations', 'Congratulations!', 'बधाई हो!', 'ଅଭିନନ୍ଦନ!'),
+  get_well: occasion('get_well', 'Get well', 'Feel better soon.', 'जल्दी ठीक हो जाओ।', 'ଶୀଘ୍ର ସୁସ୍ଥ ହୁଅ।'),
+  custom: occasion('custom', 'Write my own', 'For you'),
   love: {
     id: 'love',
     label: 'I love you',
@@ -401,7 +434,11 @@ export function getPhaseFromProgress(progress: number): BloomPhase {
   return 'finale';
 }
 
+const newOccasions = ['birthday', 'anniversary', 'congrats', 'get_well', 'custom'] as const;
+const newTapestries = Object.fromEntries(newOccasions.map(id => [id, MESSAGE_PRESETS[id].phrases.map(phrase => phrase.text)])) as Record<typeof newOccasions[number], string[]>;
+
 export const ASCII_TAPESTRY_PHRASES: Record<MessageType, string[]> = {
+  ...newTapestries,
   love: [
     'Ami tomake bhalobashi',
     'Wo ai ni',
@@ -540,10 +577,16 @@ export const ASCII_TAPESTRY_PHRASES: Record<MessageType, string[]> = {
   ],
 };
 
+const asciiWords = (line: string, intro: [string, string]) => ({ intro, core: line, heroLine: line, letterFallback: line });
 export const ASCII_CORE_WORDS: Record<
   MessageType,
   { intro: [string, string]; core: string; heroLine: string; letterFallback: string }
 > = {
+  birthday: asciiWords('Happy birthday!', ['Happy', 'birthday']),
+  anniversary: asciiWords('Happy anniversary!', ['Happy', 'anniversary']),
+  congrats: asciiWords('Congratulations!', ['Well', 'done']),
+  get_well: asciiWords('Feel better soon.', ['Feel better', 'soon']),
+  custom: asciiWords('For you', ['For', 'you']),
   love: {
     intro: ['I love', 'you'],
     core: 'I love you',
