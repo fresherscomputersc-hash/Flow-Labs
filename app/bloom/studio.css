@@ -14,3 +14,6 @@
 .bloom-arrangement-list button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fffaf4}
 .bloom-mini-preview{width:100%;max-width:20rem;border-radius:4px;overflow:hidden;border:1px solid var(--rule);background:#0e0b0d;margin-top:.35rem}
 .bloom-privacy-tip{font-size:.76rem;color:var(--subtle);line-height:1.45}
+.bloom-beta-badge{display:inline-flex;align-items:center;padding:.18rem .48rem;border:1px solid #c9a7ab;border-radius:999px;background:#f2e2e0;color:var(--accent);font:600 .66rem/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;font-style:normal;margin-left:.1rem}
+.bloom-beta-note{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.35rem .5rem;margin-top:.55rem;font-size:.78rem;color:var(--subtle)}
+.bloom-beta-note a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}

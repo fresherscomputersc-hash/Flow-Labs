@@ -255,7 +255,7 @@ export default function BloomStudioPage() {
   }
 
   return <div className="bloom-studio">
-    <header className="bloom-mast"><a className="bloom-signature" href="/bloom"><Flower2 aria-hidden="true" size={21} strokeWidth={1.35}/>Bloom<span> / Gift Studio</span></a><nav aria-label="Bloom"><a href="/g?host=1">Group bouquet <ArrowUpRight size={14} aria-hidden="true"/></a><button type="button" onClick={() => setInbox(!inbox)} aria-expanded={inbox}><Mail size={16} aria-hidden="true"/> Sender inbox</button></nav></header>
+    <header className="bloom-mast"><a className="bloom-signature" href="/bloom"><Flower2 aria-hidden="true" size={21} strokeWidth={1.35}/>Bloom<em className="bloom-beta-badge">Beta</em><span> / Gift Studio</span></a><nav aria-label="Bloom"><a href="/g?host=1">Group bouquet <ArrowUpRight size={14} aria-hidden="true"/></a><button type="button" onClick={() => setInbox(!inbox)} aria-expanded={inbox}><Mail size={16} aria-hidden="true"/> Sender inbox</button></nav></header>
     {inbox && <SenderInbox legacyToken={tracker} onClose={() => setInbox(false)}/>}
     <div className={`bloom-workbench${expanded ? ' bloom-expanded' : ''}`}>
       <section className="bloom-preview" aria-label="Live gift preview">
@@ -279,7 +279,7 @@ export default function BloomStudioPage() {
         <div className="bloom-chapters" aria-label="Preview stages">{chapters.map(([label, point]) => <button key={label} aria-pressed={Math.abs(progress-point) < .05} type="button" onClick={() => scrub(point)}>{label}</button>)}</div>
       </section>
       <form className="bloom-editor" onSubmit={makeGift}>
-        <div className="bloom-editor-intro"><h1>{garden ? 'Add your flower.' : 'Make a Bloom.'}</h1><p>{garden ? <>Contribute to this bouquet{garden.reveal_at ? `, opening ${dateLabel(garden.reveal_at)}` : ''}.</> : 'Pick a flower, leave a few words, and send something they can open.'}</p></div>
+        <div className="bloom-editor-intro"><h1>{garden ? 'Add your flower.' : 'Make a Bloom.'}</h1><p>{garden ? <>Contribute to this bouquet{garden.reveal_at ? `, opening ${dateLabel(garden.reveal_at)}` : ''}.</> : 'Pick a flower or bouquet, weave a note in 12 languages, or end with a crisp pixel or eye print.'}</p><div className="bloom-beta-note"><span>Public Beta · Free, no account needed.</span><a href="mailto:hello@theflowlabs.online?subject=Bloom%20Beta%20Feedback">Send feedback</a></div></div>
         <fieldset disabled={saving}>
           <Group title="Choose a flower" number="1">
             <div className="bloom-flower-grid">{(Object.keys(FLOWERS) as FlowerType[]).map(id => <button type="button" key={id} aria-pressed={flower === id} onClick={() => { setFlower(id); if (style === 'ascii_portrait') setStyle('botanical'); scrub(.68); }}><span className={`bloom-petal bloom-petal-${id}`} aria-hidden="true"/><span>{FLOWERS[id].name}<small>{flowerCopy[id]}</small></span></button>)}</div>
@@ -363,7 +363,7 @@ export default function BloomStudioPage() {
         </div>}
       </form>
     </div>
-    <footer className="bloom-foot"><span>Bloom by The Flow Labs</span><a href="/">Back to The Flow Labs <ArrowUpRight size={13} aria-hidden="true"/></a></footer>
+    <footer className="bloom-foot"><span>Bloom Beta by The Flow Labs</span><span style={{ display: 'inline-flex', gap: '1.1rem', flexWrap: 'wrap' }}><a href="mailto:hello@theflowlabs.online?subject=Bloom%20Beta%20Feedback">Send feedback</a><a href="/">Back to The Flow Labs <ArrowUpRight size={13} aria-hidden="true"/></a></span></footer>
     {cardOpen && created && createdInfo && <GiftCardModal shareUrl={shareUrl} flowerType={createdInfo.flower} recipientName={createdInfo.recipient} senderName={createdInfo.sender} expiresAt={created.expires_at} onClose={() => setCardOpen(false)}/>}
   </div>;
 }
